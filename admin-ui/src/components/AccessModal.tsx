@@ -30,9 +30,15 @@ export function AccessModal({ person, onClose, onSaved }: { person: PersonDetail
   const { t } = useI18n();
   const { busy, error, run } = useAction();
   const a = person.access;
-  const [until, setUntil] = useState(a.validUntil === null ? "" : dayInput(a.validUntil));
-  const [quota, setQuota] = useState(a.quotaBytes === null ? "" : String(Math.floor(a.quotaBytes / MIB)));
-  const [profiles, setProfiles] = useState(a.maxProfiles === null ? "" : String(a.maxProfiles));
+  // The texts as first shown: a field the admin does not change keeps its exact stored value.
+  const [initial] = useState(() => ({
+    until: a.validUntil === null ? "" : dayInput(a.validUntil),
+    quota: a.quotaBytes === null ? "" : String(Math.floor(a.quotaBytes / MIB)),
+    profiles: a.maxProfiles === null ? "" : String(a.maxProfiles),
+  }));
+  const [until, setUntil] = useState(initial.until);
+  const [quota, setQuota] = useState(initial.quota);
+  const [profiles, setProfiles] = useState(initial.profiles);
   const [invalid, setInvalid] = useState(false);
   const edit = (set: (v: string) => void) => (v: string) => {
     set(v);
@@ -50,7 +56,12 @@ export function AccessModal({ person, onClose, onSaved }: { person: PersonDetail
           setInvalid(true);
           return;
         }
-        const r = await run(() => api.setAccess(person.id, access));
+        const keep: PersonAccess = {
+          validUntil: until === initial.until ? a.validUntil : access.validUntil,
+          quotaBytes: quota === initial.quota ? a.quotaBytes : access.quotaBytes,
+          maxProfiles: profiles === initial.profiles ? a.maxProfiles : access.maxProfiles,
+        };
+        const r = await run(() => api.setAccess(person.id, keep));
         if (r.ok) onSaved(r.value);
       }}
       actions={

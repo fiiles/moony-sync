@@ -74,3 +74,21 @@ describe("person access", () => {
     }
   });
 });
+
+describe("person access, exact values", () => {
+  it("changing only the profiles sends the stored end and storage limit unchanged", async () => {
+    const stored = { validUntil: 1_798_761_600, quotaBytes: 1_500_000_000, maxProfiles: 3 };
+    const mock = installMock({
+      "GET state": () => ({ json: loggedIn }),
+      "GET people/p1": () => ({ json: detail(stored) }),
+      "PUT people/p1/access": (b) => ({ json: detail(b) }),
+    });
+    openApp("/people/p1");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit access" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.input(within(dialog).getByLabelText("Profiles at most"), { target: { value: "4" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mock.calls.find((c) => c.method === "PUT")?.body).toEqual({ ...stored, maxProfiles: 4 });
+  });
+});
