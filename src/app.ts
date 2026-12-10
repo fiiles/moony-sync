@@ -72,15 +72,16 @@ export function createApp(given: Deps): {
   blobFiles.sweepTemp();
   sweepBackupTemp(deps.config.dataDir);
   const vaults = createVaults(deps.db, deps.clock, people, snapshots, blobFiles);
+  const usage = createUsage(deps.db);
   const stores: Stores = {
     people,
     snapshots,
     blobFiles,
     mailboxes: createMailboxes(deps.db, deps.clock),
     vaults,
-    blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles),
+    blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles, usage),
     kits: createKits(deps.db, deps.clock, people, vaults),
-    usage: createUsage(deps.db),
+    usage,
   };
   const app = new Hono<{ Bindings: AppBindings }>();
 

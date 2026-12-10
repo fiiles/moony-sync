@@ -8,6 +8,7 @@ import type { Clock } from "./clock.js";
 import type { Db } from "./db.js";
 import { fail, type Result } from "./http.js";
 import { DEFAULT_BLOB_QUOTA_BYTES, ORPHAN_SNAPSHOT_AGE_SECONDS } from "./limits.js";
+import type { Usage } from "./usage.js";
 import type { Vaults } from "./vaults.js";
 
 const QUOTA_KEY = "blob_quota_bytes";
@@ -41,9 +42,9 @@ export interface Blobs {
     size: number,
     publish: () => void,
   ): Result<{ created: boolean }>;
-  /** Whether `size` more bytes fit in the vault's quota: its records' sizes + size <= quota. */
+  /** Whether `size` more bytes fit: under the person's storage limit when set, else the vault's blob quota. */
   fits(vaultId: string, size: number): boolean;
-  /** The profile's own attachment limit, as vault info reports it. */
+  /** The profile's own attachment limit; null when the person's storage limit governs. */
   quotaOf(vaultId: string): number | null;
   /** vaults.authorize(read), then the record; 404 blob_not_found without one. */
   find(vaultId: string, token: string, blobId: string): Result<{ size: number; createdAt: number }>;
@@ -67,10 +68,14 @@ export interface Blobs {
   sweep(): void;
 }
 
-export function createBlobs(db: Db, clock: Clock, vaults: Vaults, files: BlobFiles): Blobs {
+export function createBlobs(db: Db, clock: Clock, vaults: Vaults, files: BlobFiles, usage: Usage): Blobs {
   const q = {
     one: db.prepare("SELECT size, created_at FROM blobs WHERE vault_id = ? AND blob_id = ?"),
     used: db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM blobs WHERE vault_id = ?"),
+    limit: db.prepare(
+      `SELECT v.account AS account, p.quota_bytes AS quota
+       FROM vaults v LEFT JOIN people p ON p.account = v.account WHERE v.vault_id = ?`,
+    ),
     page: db.prepare(
       "SELECT blob_id, size, created_at FROM blobs WHERE vault_id = ? AND blob_id > ? ORDER BY blob_id LIMIT ?",
     ),
@@ -85,8 +90,15 @@ export function createBlobs(db: Db, clock: Clock, vaults: Vaults, files: BlobFil
   const row = (vaultId: string, blobId: string) =>
     q.one.get(vaultId, blobId) as { size: number; created_at: number } | undefined;
 
-  const fits = (vaultId: string, size: number): boolean =>
-    (q.used.get(vaultId) as { n: number }).n + size <= blobQuotaBytes(db);
+  /** The person's storage limit when they have one (everything they store counts), else the
+   *  limit per profile (this vault's blobs count). */
+  const personLimit = (vaultId: string) =>
+    q.limit.get(vaultId) as { account: string; quota: number | null } | undefined;
+  const fits = (vaultId: string, size: number): boolean => {
+    const person = personLimit(vaultId);
+    if (person && person.quota !== null) return usage.ofAccount(person.account).usedBytes + size <= person.quota;
+    return (q.used.get(vaultId) as { n: number }).n + size <= blobQuotaBytes(db);
+  };
 
   const doCommit = db.transaction(
     (
@@ -120,7 +132,10 @@ export function createBlobs(db: Db, clock: Clock, vaults: Vaults, files: BlobFil
       doCommit(vaultId, token, blobId, size, publish),
 
     fits,
-    quotaOf: (_vaultId) => blobQuotaBytes(db),
+    quotaOf(vaultId) {
+      const person = personLimit(vaultId);
+      return person && person.quota !== null ? null : blobQuotaBytes(db);
+    },
 
     find(vaultId, token, blobId) {
       const auth = vaults.authorize(vaultId, token, "read");

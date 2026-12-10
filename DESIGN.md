@@ -126,7 +126,12 @@ Snapshot uploads may run up to 15 minutes (request timeout), headers must arrive
   **connection code** is the server address plus that number.
 - Apps cannot create accounts: `POST /v1/accounts` answers `403 registration_closed`. The admin
   creating the person is the admission.
-- A vault belongs to an account. An account may own up to 5 vaults (profiles).
+- A vault belongs to an account. An account may own up to 5 vaults (profiles), or the person's
+  own profile limit.
+- **Limits per person** (`access`), each optional, set in the admin or through the operator
+  interface: `validUntil` (unix seconds, when the person's access ends), `quotaBytes` (a limit on
+  everything the person stores, see *Blobs*) and `maxProfiles` (1–100, replaces the 5; lowering it
+  keeps the profiles that exist). With none of them set a person behaves as in 1.0.0.
 - The server stores per vault the time of the last authorised request, rounded down to the minute.
   Device names and counts stay invisible to it.
 
@@ -152,9 +157,9 @@ bundle); everything else needs the current token. Then it is forgotten.
 entitled". Every rule below hangs on it, and it is the only place a different entitlement source
 would plug in.
 
-- `active` person → a far-future constant (year 9999, never expires).
-- `blocked` person → the time of the block (a repeated block keeps the first time). Unblocking
-  restores the constant. Unknown account → none (`404 account_not_found`).
+- `active` person → their `validUntil`, or a far-future constant (year 9999, never expires) when none is set.
+- `blocked` person → the time of the block, whatever `validUntil` says (a repeated block keeps the first time). Unblocking
+  restores the person's end of access (or the constant). Unknown account → none (`404 account_not_found`).
 - **Writes** (push ops, snapshots, creating a vault) need `paidUntil > now` and the current token:
   `402 payment_required` otherwise.
 - **Reads** (pull ops, fetch snapshot, rekey bundles, vault info) are allowed until 30 days after
@@ -300,8 +305,8 @@ address, or the last `X-Forwarded-For` entry with `TRUST_PROXY=1`.
 
 | Method | Path | Notes |
 |---|---|---|
-| `PUT` | `/v1/vaults/:vaultId` | Create (idempotent for the same account + token). Needs `Moony-Account` + `Authorization`; the person must be entitled (`402 payment_required` when blocked), at most 5 vaults (`403 vault_limit_reached`). → `201` / `200`. `409 vault_exists` for another account or token, or for an ID that differs from an existing vault's only by letter case; `409 vault_deleting` while a deletion is unfinished (an ID differing only by case counts as the same). |
-| `GET` | `/v1/vaults/:vaultId` | Current or previous token. → `{"head", "floor", "snapshotSeq", "paidUntil", "bytes", "rotation", "kit", "attachmentBytes", "attachmentQuotaBytes"}`. `rotation` is the latest rotation number (0 = never rotated); a device that sees it rise fetches the rekey bundles. `kit` is `{"since", "lastRead"}` (when the current Kit token was set; the minute of its last successful read, or `null`) or `null` when the vault has no Recovery Kit. `attachmentBytes` is the sum of the vault's blobs, `attachmentQuotaBytes` the per-vault blob quota (feature `usage`). |
+| `PUT` | `/v1/vaults/:vaultId` | Create (idempotent for the same account + token). Needs `Moony-Account` + `Authorization`; the person must be entitled (`402 payment_required` when blocked), at most 5 vaults or the person's `maxProfiles` (`403 vault_limit_reached`). → `201` / `200`. `409 vault_exists` for another account or token, or for an ID that differs from an existing vault's only by letter case; `409 vault_deleting` while a deletion is unfinished (an ID differing only by case counts as the same). |
+| `GET` | `/v1/vaults/:vaultId` | Current or previous token. → `{"head", "floor", "snapshotSeq", "paidUntil", "bytes", "rotation", "kit", "attachmentBytes", "attachmentQuotaBytes"}`. `rotation` is the latest rotation number (0 = never rotated); a device that sees it rise fetches the rekey bundles. `kit` is `{"since", "lastRead"}` (when the current Kit token was set; the minute of its last successful read, or `null`) or `null` when the vault has no Recovery Kit. `attachmentBytes` is the sum of the vault's blobs, `attachmentQuotaBytes` the per-vault blob quota, or `null` for a person with a storage limit, which then governs (feature `usage`). |
 | `POST` | `/v1/vaults/:vaultId/ops` | Push. Body `{"ops": [{"id": "<op id>", "ct": "<base64>"}]}` → `{"head": n, "accepted": k}`. Duplicate op IDs are ignored (safe retries) while the op is still stored; after pruning the server no longer knows the ID, so clients must treat re-applying an op as harmless (per-column LWW already is). `413 quota_exceeded` past 256 MiB of op bytes, where each stored op is charged its ciphertext plus 128 bytes (the vault info `bytes` and the admin's space figures are this charge). |
 | `GET` | `/v1/vaults/:vaultId/ops?after=<seq>&limit=<n>` | Pull. Current token only (`403 token_read_only` for a previous one, judged before the floor); a blocked person's current token is served until 30 days after `paidUntil`. → `{"ops": [{"seq", "id", "ct"}], "head", "more"}`. `410 snapshot_required` when `after < floor`. |
 | `PUT` | `/v1/vaults/:vaultId/snapshot?seq=<S>` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 snapshot_too_large` over 100 MiB). `S` = the op seq the snapshot includes (`400 snapshot_ahead_of_head`, `409 snapshot_outdated`; `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress). The body streams to disk; a body that ends early is `400 incomplete_body`, one that delivers nothing for 30 seconds `408 body_timeout`. |
@@ -356,7 +361,7 @@ existing blob; an ID can be used again after its blob was deleted (a new upload 
 
 | Method | Path | Notes |
 |---|---|---|
-| `PUT` | `/v1/vaults/:vaultId/blobs/:blobId` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 blob_too_large` over 104,883,275 bytes, `413 quota_exceeded` when the vault's blobs plus this one would pass its quota, `429 too_many_uploads` when two uploads of the vault are already running). Needs the current token and an entitled person (`403 token_read_only`, `402 payment_required`). → `201 {"created": true}`; an ID that already exists → `200 {"created": false}` without reading the body (safe retries). `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress. The body streams to disk; a body that ends early is `400 incomplete_body`, a longer one `413 blob_too_large`. |
+| `PUT` | `/v1/vaults/:vaultId/blobs/:blobId` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 blob_too_large` over 104,883,275 bytes, `413 quota_exceeded` when the vault's blobs plus this one would pass its quota, or, for a person with a storage limit, when everything the person stores (`usage.usedBytes`) plus this one would pass that limit (ops and snapshots are never refused by it), `429 too_many_uploads` when two uploads of the vault are already running). Needs the current token and an entitled person (`403 token_read_only`, `402 payment_required`). → `201 {"created": true}`; an ID that already exists → `200 {"created": false}` without reading the body (safe retries). `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress. The body streams to disk; a body that ends early is `400 incomplete_body`, a longer one `413 blob_too_large`. |
 | `HEAD` | `/v1/vaults/:vaultId/blobs/:blobId` | Current token only (`403 token_read_only` for a previous one); a blocked person's current token is served until 30 days after `paidUntil`. `200` with `Content-Length` and `Moony-Blob-Size` and no body; `404 blob_not_found`. |
 | `GET` | `/v1/vaults/:vaultId/blobs/:blobId` | The same access as `HEAD` (current token only; a blocked person's current token is served until 30 days after `paidUntil`). Raw bytes, `Content-Length`, `Moony-Blob-Size`; `404 blob_not_found` (also for a record whose file is gone). |
 | `GET` | `/v1/vaults/:vaultId/blobs` | The same access as `HEAD` (current token only; a blocked person's current token is served until 30 days after `paidUntil`). Query `after` (a blob ID, exclusive; `400 invalid_blob_id` when malformed) and `limit` (default 500, at most 1000; `400 invalid_limit` below 1). → `{"blobs": [{"id", "size", "createdAt"}], "more": bool, "now": <unix seconds>}` in ID order; `more` says another page follows. `now` is the server's clock, so a device can measure a blob's age (`now - createdAt`) on the same clock that stamped `createdAt`. |
@@ -480,7 +485,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Op bytes stored per vault | 256 MiB, each op charged ciphertext + 128 bytes |
 | Snapshot | 100 MiB, 2 kept per vault |
 | Blob | 104,883,275 bytes (100 MiB of content sealed by the app) |
-| Blob bytes per vault | 10 GiB by default, one setting for the whole server (admin Settings) |
+| Blob bytes per vault | 10 GiB by default, one setting for the whole server (admin Settings); for a person with a storage limit (`quotaBytes`, 0 to 2^50 bytes) that limit on everything they store applies instead |
 | Blob uploads per vault at once | 2, then `429 too_many_uploads` |
 | Free space kept on the data volume | 1 GiB; uploads that would go below it answer `507 server_full`. The declared lengths of blob and snapshot uploads still in progress are counted as used until each ends |
 | Rekey bundle | 256 KiB decoded, 32 kept per vault |
@@ -491,7 +496,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Rotation body / Kit setup body | 768 KiB / 384 KiB |
 | Previous token (read-only) and rekey bundle | 30 days after the rotation |
 | Read grace after a block | 30 days |
-| Vaults per account | 5 |
+| Vaults per account | 5, or the person's `maxProfiles` (1–100) |
 | Pairing slot | 1 byte – 64 KiB, write-once, read-once |
 | Pairing mailbox lifetime | 10 minutes (ID burnt 24 h more); contents swept within a minute after |
 | Bytes in open pairing slots, all mailboxes | 64 MiB, then `503 busy` |
@@ -503,7 +508,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 ## What the server knows
 
 - **People:** the name the admin typed (free text, shown only in the admin), the state, the
-  creation time, the time of a block, and the 16-digit account number in clear.
+  creation time, the time of a block, the limits per person, and the 16-digit account number in clear.
 - **Per vault:** the account it belongs to, the SHA-256 of the current token and of tokens rotated
   away in the last 30 days (with when), rekey bundles (opaque ciphertext) with their rotation
   number, head and time, op sizes, op IDs, the time each op arrived, snapshot sizes and times,

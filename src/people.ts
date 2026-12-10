@@ -1,14 +1,24 @@
 // People: the account holders of this server. The 16-digit account number is the login.
-// Entitlement is decided here and only here: active → never expires, blocked → ended at the block.
+// Entitlement is decided here and only here: active → until validUntil (none = never), blocked → ended at the block.
 
 import { randomUUID } from "node:crypto";
 import type { Clock } from "./clock.js";
 import type { Db } from "./db.js";
 import { randomAccountNumber } from "./encoding.js";
 import { fail, type Result } from "./http.js";
-import { SELF_HOSTED_PAID_UNTIL } from "./limits.js";
+import { MAX_PERSON_QUOTA_BYTES, MAX_PROFILE_LIMIT, SELF_HOSTED_PAID_UNTIL } from "./limits.js";
 
 export type PersonState = "active" | "blocked";
+
+/** Limits of one person, each null = none (the server's defaults). */
+export interface PersonAccess {
+  /** When the person's access ends (unix seconds); null = never. */
+  validUntil: number | null;
+  /** A limit on everything the person stores, checked on attachment upload; null = the limit per profile. */
+  quotaBytes: number | null;
+  /** The most profiles the person may own; null = MAX_VAULTS_PER_ACCOUNT. */
+  maxProfiles: number | null;
+}
 
 export interface Person {
   id: string;
@@ -17,6 +27,7 @@ export interface Person {
   account: string;
   createdAt: number;
   blockedAt: number | null;
+  access: PersonAccess;
 }
 
 export interface People {
@@ -28,7 +39,8 @@ export interface People {
   rename(id: string, name: string): Result;
   setState(id: string, state: PersonState): Result;
   remove(id: string): Result;
-  /** null = unknown account; active → SELF_HOSTED_PAID_UNTIL; blocked → the time of the block. */
+  setAccess(id: string, access: PersonAccess): Result;
+  /** null = unknown account; active → validUntil, or SELF_HOSTED_PAID_UNTIL without one; blocked → the time of the block. */
   paidUntil(account: string): number | null;
 }
 
@@ -40,6 +52,23 @@ export function normalizeName(name: unknown): string | null {
   return length >= 1 && length <= 80 ? n : null;
 }
 
+/** A body with exactly validUntil, quotaBytes and maxProfiles, each a value in range or null. */
+export function parseAccess(value: unknown): PersonAccess | { error: "invalid_request" | "invalid_access" } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return { error: "invalid_request" };
+  if (Object.keys(value).sort().join(",") !== "maxProfiles,quotaBytes,validUntil") return { error: "invalid_request" };
+  const { validUntil, quotaBytes, maxProfiles } = value as Record<string, unknown>;
+  const inRange = (v: unknown, min: number, max: number): v is number | null =>
+    v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max);
+  if (
+    !inRange(validUntil, 0, SELF_HOSTED_PAID_UNTIL) ||
+    !inRange(quotaBytes, 0, MAX_PERSON_QUOTA_BYTES) ||
+    !inRange(maxProfiles, 1, MAX_PROFILE_LIMIT)
+  ) {
+    return { error: "invalid_access" };
+  }
+  return { validUntil, quotaBytes, maxProfiles };
+}
+
 interface Row {
   id: string;
   name: string;
@@ -47,6 +76,9 @@ interface Row {
   account: string;
   created_at: number;
   blocked_at: number | null;
+  valid_until: number | null;
+  quota_bytes: number | null;
+  max_profiles: number | null;
 }
 
 const toPerson = (r: Row): Person => ({
@@ -56,6 +88,7 @@ const toPerson = (r: Row): Person => ({
   account: r.account,
   createdAt: r.created_at,
   blockedAt: r.blocked_at,
+  access: { validUntil: r.valid_until, quotaBytes: r.quota_bytes, maxProfiles: r.max_profiles },
 });
 
 const notFound = () => fail(404, "person_not_found");
@@ -74,6 +107,7 @@ export function createPeople(db: Db, clock: Clock): People {
     "UPDATE people SET state = 'blocked', blocked_at = COALESCE(blocked_at, ?) WHERE id = ?",
   );
   const del = db.prepare("DELETE FROM people WHERE id = ?");
+  const updateAccess = db.prepare("UPDATE people SET valid_until = ?, quota_bytes = ?, max_profiles = ? WHERE id = ?");
 
   return {
     create(name) {
@@ -112,10 +146,12 @@ export function createPeople(db: Db, clock: Clock): People {
       return changes > 0 ? { ok: true } : notFound();
     },
     remove: (id) => (del.run(id).changes > 0 ? { ok: true } : notFound()),
+    setAccess: (id, a) =>
+      updateAccess.run(a.validUntil, a.quotaBytes, a.maxProfiles, id).changes > 0 ? { ok: true } : notFound(),
     paidUntil(account) {
       const r = selectAccount.get(account) as Row | undefined;
       if (!r) return null;
-      return r.state === "active" ? SELF_HOSTED_PAID_UNTIL : (r.blocked_at ?? 0);
+      return r.state === "active" ? (r.valid_until ?? SELF_HOSTED_PAID_UNTIL) : (r.blocked_at ?? 0);
     },
   };
 }

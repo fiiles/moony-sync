@@ -11,6 +11,9 @@ All notable changes to the Moony sync server are documented in this file. The fo
 - **Usage for devices** (feature `usage`): `GET /v1/accounts/me` reports what the person stores
   (attachments and data, over all their profiles) and their limit; vault info reports the
   profile's attachment bytes and the limit per profile.
+- **Limits per person**: an end of access (`validUntil`), a storage limit on everything a person
+  stores (checked on attachment upload) and a profile limit, each optional. Without them a person
+  behaves as before. Database migration 10.
 
 ### Changed
 

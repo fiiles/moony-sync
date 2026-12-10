@@ -20,6 +20,10 @@ export const MAX_VAULT_OP_BYTES = 256 * 1024 * 1024;
 export const MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 export const SNAPSHOTS_KEPT = 2;
 export const MAX_VAULTS_PER_ACCOUNT = 5;
+/** The largest profile limit the admin or the operator interface may give one person. */
+export const MAX_PROFILE_LIMIT = 100;
+/** The largest storage limit of one person (everything they store). */
+export const MAX_PERSON_QUOTA_BYTES = 2 ** 50;
 
 /** Ops already covered by a snapshot are pruned once they are this old. */
 export const OP_RETENTION_SECONDS = 30 * DAY;

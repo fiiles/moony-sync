@@ -69,7 +69,7 @@ export function syncRoutes(deps: AppDeps, stores: Stores, limiters: Limiters, bu
       paidUntil: paidUntil || null,
       active: paidUntil > deps.clock(),
       vaults: stores.vaults.listByAccount(account).length,
-      usage: { ...stores.usage.ofAccount(account), quotaBytes: null },
+      usage: { ...stores.usage.ofAccount(account), quotaBytes: stores.people.byAccount(account)?.access.quotaBytes ?? null },
     });
   });
 

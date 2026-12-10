@@ -329,7 +329,8 @@ export function createVaults(
       if (paidUntil === null) return fail(404, "account_not_found");
       if (paidUntil <= clock()) return fail(402, "payment_required");
       const owned = (q.countByAccount.get(account) as { n: number }).n;
-      if (owned >= MAX_VAULTS_PER_ACCOUNT) return fail(403, "vault_limit_reached");
+      const limit = people.byAccount(account)?.access.maxProfiles ?? MAX_VAULTS_PER_ACCOUNT;
+      if (owned >= limit) return fail(403, "vault_limit_reached");
       const now = clock();
       q.insertVault.run(vaultId, account, tokenHash, now, now - (now % 60));
       return { ok: true, created: true };
