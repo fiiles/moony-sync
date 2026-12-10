@@ -283,8 +283,18 @@ function PeopleRulesCards() {
   const [value, setValue] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [confirmDays, setConfirmDays] = useState<number | null>(null);
   const s = res.data;
   if (!s) return res.error ? <LoadError message={errorMessage(t, res.error)} onRetry={res.reload} /> : <div class="skeleton skeleton--card" />;
+  const saveDays = async (days: number | null) => {
+    const r = await save.run(() => api.saveRetention(days));
+    if (r.ok) {
+      res.set({ ...s, retentionDays: r.value.retentionDays });
+      setValue(null);
+      setSaved(true);
+    }
+    return r.ok;
+  };
   const current = value ?? (s.retentionDays === null ? "" : String(s.retentionDays));
   return (
     <>
@@ -300,25 +310,46 @@ function PeopleRulesCards() {
             return;
           }
           setInvalid(false);
-          const r = await save.run(() => api.saveRetention(text === "" ? null : Number(text)));
-          if (r.ok) {
-            res.set({ ...s, retentionDays: r.value.retentionDays });
-            setValue(null);
-            setSaved(true);
-          }
+          // A number deletes people by itself, so it asks first; turning it off does not.
+          if (text !== "") setConfirmDays(Number(text));
+          else await saveDays(null);
         }}
       >
         <div class="card__body">
           <h2 class="card__title">{t("retention.title")}</h2>
           <p class="card__sub card__sub--text">{t("retention.text")}</p>
           <Field label={t("retention.label")} value={current} onValue={(v) => { setValue(v); setSaved(false); setInvalid(false); }} mono inputMode="numeric" autocapitalize="off" spellcheck={false} invalid={invalid} />
-          <ErrorNote error={invalid ? null : save.error} extra={invalid ? t("err.invalid_retention") : null} />
+          <ErrorNote error={invalid || confirmDays !== null ? null : save.error} extra={invalid ? t("err.invalid_retention") : null} />
           {saved ? <p class="ok-note" role="status">{t("retention.saved")}</p> : null}
           <button type="submit" class="btn" disabled={save.busy}>
             {t("retention.save")}
           </button>
         </div>
       </form>
+      {confirmDays !== null ? (
+        <Modal
+          title={t("retention.confirmTitle", { days: String(confirmDays) })}
+          small
+          busy={save.busy}
+          onClose={() => setConfirmDays(null)}
+          onSubmit={async () => {
+            if (await saveDays(confirmDays)) setConfirmDays(null);
+          }}
+          actions={
+            <>
+              <button type="button" class="btn" onClick={() => setConfirmDays(null)} disabled={save.busy}>
+                {t("common.cancel")}
+              </button>
+              <button type="submit" class="btn btn--destructive" disabled={save.busy}>
+                {t("retention.confirmSubmit")}
+              </button>
+            </>
+          }
+        >
+          <p class="modal__text">{t("retention.confirmText", { days: String(confirmDays) })}</p>
+          <ErrorNote error={save.error} />
+        </Modal>
+      ) : null}
       <div class="card card--flat">
         <div class="setting-row">
           <div>

@@ -116,7 +116,9 @@ Settings, **Keeping data after access ends**. Empty (the default): when a person
 date passes, their devices stop writing and can read for 30 days, and the data stay on the
 server until you delete the person. With a number of days N: the devices can read for N days
 after that date, then the server deletes the person, their profiles and their files by itself in
-its daily run. A blocked person is never deleted this way; blocking keeps its own rule.
+its daily run. This includes people whose access ended longer ago than N days: the next daily
+run deletes their data, and deleted data cannot be restored; the page asks you to confirm a
+number before saving it. A blocked person is never deleted this way; blocking keeps its own rule.
 
 Settings, **People may delete their own account** (off by default). When on, the Moony app can
 delete a person's account and their data on this server from one of their devices, with the

@@ -24,10 +24,45 @@ describe("settings: when access ends", () => {
     expect(field.value).toBe("");
     fireEvent.input(field, { target: { value: "90" } });
     fireEvent.click(screen.getByRole("button", { name: "Save days" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save and delete" }));
     await screen.findByText("Saved.");
     fireEvent.input(screen.getByLabelText(LABEL), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save days" }));
     await waitFor(() => expect(puts(mock)).toEqual([{ retentionDays: 90 }, { retentionDays: null }]));
+  });
+
+  it("asks before saving a number, and sends nothing until confirmed", async () => {
+    const mock = installMock(routes());
+    openApp("/settings");
+    fireEvent.input(await screen.findByLabelText(LABEL), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save days" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("30 days");
+    expect(dialog.textContent).toContain("ended more than 30 days ago");
+    expect(puts(mock)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save and delete" }));
+    await waitFor(() => expect(puts(mock)).toEqual([{ retentionDays: 30 }]));
+  });
+
+  it("cancelling the question sends nothing and keeps the saved value", async () => {
+    const mock = installMock(routes({ "GET settings/people": () => ({ json: { retentionDays: 90, selfDelete: false } }) }));
+    openApp("/settings");
+    fireEvent.input(await screen.findByLabelText(LABEL), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save days" }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(puts(mock)).toEqual([]);
+    expect(screen.queryByText("Saved.")).toBeNull();
+  });
+
+  it("turning retention off saves at once, without a question", async () => {
+    const mock = installMock(routes({ "GET settings/people": () => ({ json: { retentionDays: 90, selfDelete: false } }) }));
+    openApp("/settings");
+    fireEvent.input(await screen.findByLabelText(LABEL), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save days" }));
+    await waitFor(() => expect(puts(mock)).toEqual([{ retentionDays: null }]));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("refuses 0 and 3651 before any request", async () => {
