@@ -16,6 +16,7 @@ import { clientKey, createLimiters } from "./ratelimit.js";
 import { createBlobFiles, type BlobFiles } from "./blob-files.js";
 import { createBlobs, type Blobs } from "./blobs.js";
 import { createKits, type Kits } from "./kits.js";
+import { createUsage, type Usage } from "./usage.js";
 import { createSnapshots, type Snapshots } from "./snapshots.js";
 import { createVaults, type Vaults } from "./vaults.js";
 import { syncRoutes } from "./sync-api.js";
@@ -23,7 +24,7 @@ import { createStaticHandler, DEFAULT_UI_DIR } from "./static.js";
 
 export const PROTOCOL = 3;
 /** Optional capabilities of this server; a server without the field has none. */
-export const FEATURES = ["blobs", "kit"] as const;
+export const FEATURES = ["blobs", "kit", "usage"] as const;
 
 /** Hono env: the peer socket address, for routes that rate-limit or log by client. */
 export interface AppBindings {
@@ -53,6 +54,7 @@ export interface Stores {
   blobFiles: BlobFiles;
   mailboxes: Mailboxes;
   kits: Kits;
+  usage: Usage;
 }
 
 export function createApp(given: Deps): {
@@ -78,6 +80,7 @@ export function createApp(given: Deps): {
     vaults,
     blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles),
     kits: createKits(deps.db, deps.clock, people, vaults),
+    usage: createUsage(deps.db),
   };
   const app = new Hono<{ Bindings: AppBindings }>();
 

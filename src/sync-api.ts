@@ -69,6 +69,7 @@ export function syncRoutes(deps: AppDeps, stores: Stores, limiters: Limiters, bu
       paidUntil: paidUntil || null,
       active: paidUntil > deps.clock(),
       vaults: stores.vaults.listByAccount(account).length,
+      usage: { ...stores.usage.ofAccount(account), quotaBytes: null },
     });
   });
 
@@ -182,7 +183,16 @@ async function vaultRoute(request: Request, rd: RouteDeps, caller: string): Prom
       if (!r.ok) return errorResponse(r.status, r.error);
       return json({ created: r.created }, r.created ? 201 : 200);
     }
-    if (method === "GET") return fromResult(await vaults.info(vaultId, token));
+    if (method === "GET") {
+      const r = await vaults.info(vaultId, token);
+      if (!r.ok) return errorResponse(r.status, r.error);
+      const { ok: _ok, ...info } = r;
+      return json({
+        ...info,
+        attachmentBytes: stores.usage.attachmentBytesOf(vaultId),
+        attachmentQuotaBytes: stores.blobs.quotaOf(vaultId),
+      });
+    }
     if (method === "DELETE") {
       const r = await vaults.destroy(vaultId, token);
       return r.ok ? new Response(null, { status: 204 }) : errorResponse(r.status, r.error);

@@ -6,6 +6,12 @@ All notable changes to the Moony sync server are documented in this file. The fo
 
 ## [Unreleased]
 
+### Added
+
+- **Usage for devices** (feature `usage`): `GET /v1/accounts/me` reports what the person stores
+  (attachments and data, over all their profiles) and their limit; vault info reports the
+  profile's attachment bytes and the limit per profile.
+
 ### Changed
 
 - The Docker image runs on Node 26 (LTS) instead of Node 24. Running without Docker still needs

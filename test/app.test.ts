@@ -24,7 +24,7 @@ describe("app shell", () => {
       version: "9.9.9",
       protocol: 3,
       mode: "self_hosted",
-      features: ["blobs", "kit"],
+      features: ["blobs", "kit", "usage"],
     });
   });
 

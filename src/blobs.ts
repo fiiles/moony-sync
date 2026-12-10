@@ -43,6 +43,8 @@ export interface Blobs {
   ): Result<{ created: boolean }>;
   /** Whether `size` more bytes fit in the vault's quota: its records' sizes + size <= quota. */
   fits(vaultId: string, size: number): boolean;
+  /** The profile's own attachment limit, as vault info reports it. */
+  quotaOf(vaultId: string): number | null;
   /** vaults.authorize(read), then the record; 404 blob_not_found without one. */
   find(vaultId: string, token: string, blobId: string): Result<{ size: number; createdAt: number }>;
   /** vaults.authorize(read); blobs with id > `after` (null = from the start) in id order, at most
@@ -118,6 +120,7 @@ export function createBlobs(db: Db, clock: Clock, vaults: Vaults, files: BlobFil
       doCommit(vaultId, token, blobId, size, publish),
 
     fits,
+    quotaOf: (_vaultId) => blobQuotaBytes(db),
 
     find(vaultId, token, blobId) {
       const auth = vaults.authorize(vaultId, token, "read");

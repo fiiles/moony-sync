@@ -100,7 +100,8 @@ data were deleted), and delete a single profile from the person's detail page.
 
 Each profile may store 10 GiB of documents and photos by default. Settings, **Space for documents
 and photos**, changes the limit for the whole server; a lower limit keeps the files already stored
-and makes new ones wait until there is room.
+and makes new ones wait until there is room. Moony shows each device how much its person stores on the
+server and the limit that applies.
 
 ## https behind a reverse proxy
 

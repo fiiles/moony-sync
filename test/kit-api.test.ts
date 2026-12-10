@@ -604,7 +604,7 @@ describe("the Kit in vault info, features and deletion", () => {
   it("GET /v1/server lists the kit feature", async () => {
     const t = testApp();
     const body = (await (await t.call("GET", "/v1/server")).json()) as { features: string[]; protocol: number };
-    expect(body.features).toEqual(["blobs", "kit"]);
+    expect(body.features).toEqual(["blobs", "kit", "usage"]);
     expect(body.protocol).toBe(3);
   });
 
