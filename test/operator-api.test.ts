@@ -68,6 +68,31 @@ describe("guard", () => {
     expect((await op(t, "GET", "stats", undefined, WRONG)).status).toBe(401);
   });
 
+  it("every route refuses a missing or a wrong token with 401 and changes nothing", async () => {
+    const t = testApp({ operatorToken: TOKEN, publicUrl: ADDRESS });
+    const p = addPerson(t, "Ana");
+    const v = await newVault(t, p.account);
+    expect((await uploadBlob(t, v, newBlobId(), "blob")).status).toBe(201);
+    const access = { validUntil: START_TIME + DAY, quotaBytes: 1000, maxProfiles: 2 };
+    const routes: [string, string, unknown, Record<string, string>][] = [
+      ["POST", "people", { name: "Bo" }, {}],
+      ["GET", "people/by-account", undefined, { "moony-account": p.account }],
+      ["PUT", `people/${p.id}/access`, access, {}],
+      ["DELETE", `people/${p.id}`, undefined, {}],
+      ["GET", "stats", undefined, {}],
+    ];
+    for (const [m, path, body, extra] of routes) {
+      for (const token of [null, WRONG]) {
+        const r = await op(t, m, path, body, token, extra);
+        expect([m, path, token === null, r.status, await json(r)]).toEqual([m, path, token === null, 401, { error: "unauthorized" }]);
+      }
+      t.clock.now += 60; // a new minute: the failure limit never interferes
+    }
+    expect(t.stores.people.list().map((x) => x.name)).toEqual(["Ana"]);
+    expect(t.stores.people.get(p.id)!.access).toEqual(NONE);
+    expect(blobFiles(t, v)).toHaveLength(1);
+  });
+
   it("an unknown path with the right token is 404 not_found", async () => {
     const t = testApp({ operatorToken: TOKEN });
     const r = await op(t, "GET", "nope");
