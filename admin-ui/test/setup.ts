@@ -55,7 +55,17 @@ export function overviewBody(over: Record<string, unknown> = {}) {
 }
 
 export function person(over: Record<string, unknown> = {}) {
-  return { id: "p1", name: "Anna", state: "active", profiles: 1, bytes: 3 * 1024 * 1024, lastActivity: null, createdAt: 1_800_000_000, ...over };
+  return {
+    id: "p1",
+    name: "Anna",
+    state: "active",
+    profiles: 1,
+    bytes: 3 * 1024 * 1024,
+    lastActivity: null,
+    createdAt: 1_800_000_000,
+    access: { validUntil: null, quotaBytes: null, maxProfiles: null },
+    ...over,
+  };
 }
 
 export function openApp(path = "/", lang: Lang = "en") {

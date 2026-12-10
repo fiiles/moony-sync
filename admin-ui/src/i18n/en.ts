@@ -251,6 +251,23 @@ export const en = {
   "enrol.copyCodes": "Copy codes",
   "enrol.finish": "I saved the codes",
   "enrol.otherSessions": "Other sessions were logged out.",
+  "err.invalid_access": "These limits are not valid. Reload the page and try again.",
+  "access.cardTitle": "Access",
+  "access.edit": "Edit access",
+  "access.title": "Access: {name}",
+  "access.lead": "Leave a field empty for no limit.",
+  "access.until": "Valid until",
+  "access.untilHint": "The last day (UTC) the devices may sync. After it they can only read. Empty: no end.",
+  "access.quota": "Storage limit (MiB)",
+  "access.quotaHint": "Everything the person stores on this server, in all profiles. When it is full, new documents and photos wait and other changes keep syncing. Empty: the limit per profile from Settings.",
+  "access.quotaShort": "Storage limit",
+  "access.perProfile": "Per profile, from Settings",
+  "access.profiles": "Profiles at most",
+  "access.profilesHint": "From 1 to 100. Profiles that exist stay when you lower it. Empty: 5.",
+  "access.defaultProfiles": "5 (default)",
+  "access.noEnd": "No end",
+  "access.ended": "Access has ended. The devices can only read.",
+  "access.invalid": "Check the values: a date, a whole number of MiB and 1 to 100 profiles.",
 } as const;
 
 export type Key = keyof typeof en;

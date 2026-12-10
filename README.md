@@ -103,6 +103,12 @@ and photos**, changes the limit for the whole server; a lower limit keeps the fi
 and makes new ones wait until there is room. Moony shows each device how much its person stores on the
 server and the limit that applies.
 
+**Limits per person.** On a person's page, **Edit access** sets three limits, each optional:
+*Valid until* (after that day, counted in UTC, the person's devices can only read, as after a
+block), a *storage limit* on everything the person stores in all their profiles (while it is set
+it replaces the limit per profile; when it is full, new documents and photos wait and everything
+else keeps syncing), and the most *profiles* the person may create (5 when empty).
+
 ## https behind a reverse proxy
 
 Moony accepts plain `http://` for your own server but warns about it (see below). For anything

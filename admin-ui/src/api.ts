@@ -55,7 +55,14 @@ export interface Vault {
   kitLastRead: number | null;
 }
 
-export type PersonDetail = Person & { vaults: Vault[] };
+/** A person's limits, each null = none. */
+export interface PersonAccess {
+  validUntil: number | null;
+  quotaBytes: number | null;
+  maxProfiles: number | null;
+}
+
+export type PersonDetail = Person & { vaults: Vault[]; access: PersonAccess };
 
 const BASE = "/admin/api";
 
@@ -112,6 +119,7 @@ export const api = {
   setPersonState: (pid: string, state: "active" | "blocked") => request<Person>("PATCH", `people/${id(pid)}`, { state }),
   deletePerson: (pid: string) => request<void>("DELETE", `people/${id(pid)}`),
   deleteVault: (pid: string, vaultId: string) => request<void>("DELETE", `people/${id(pid)}/vaults/${id(vaultId)}`),
+  setAccess: (pid: string, access: PersonAccess) => request<PersonDetail>("PUT", `people/${id(pid)}/access`, access),
   connectionCode: (pid: string, password: string) =>
     request<{ connectionCode: string }>("POST", `people/${id(pid)}/connection-code`, { password }),
   settings: () => request<{ publicUrl: string | null; blobQuotaBytes: number }>("GET", "settings"),

@@ -24,6 +24,8 @@ All notable changes to the Moony sync server are documented in this file. The fo
 - **Operator interface** under `/operator/v1` for scripts and companion services: add a person,
   read one by account number (in the `Moony-Account` header), set their limits, delete them, read
   the server's counts. Off unless `OPERATOR_TOKEN` is set; keep it off the public proxy.
+- The admin's person page shows and edits a person's access: valid until, storage limit and
+  profiles at most.
 
 ### Changed
 

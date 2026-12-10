@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { api, type Vault } from "../api";
+import { AccessModal } from "../components/AccessModal";
 import { ErrorNote } from "../components/ErrorNote";
 import { Icon } from "../components/Icon";
 import { Modal } from "../components/Modal";
@@ -7,7 +8,7 @@ import { LastActivity, LoadError, PageHead, PageSkeleton, Size } from "../compon
 import { PersonActions } from "../components/PersonActions";
 import { PersonDialogs, unblock, type PersonDialog } from "../components/PersonModals";
 import { StateBadge } from "../components/StateBadge";
-import { formatDate } from "../format";
+import { formatBytes, formatDate, formatDay } from "../format";
 import { errorMessage, useAction, useResource } from "../hooks";
 import { useI18n } from "../i18n";
 import { Link, navigate } from "../router";
@@ -17,6 +18,7 @@ export function PersonDetail({ id }: { id: string }) {
   const res = useResource(() => api.person(id), [id]);
   const [dialog, setDialog] = useState<PersonDialog | null>(null);
   const [dropping, setDropping] = useState<Vault | null>(null);
+  const [editing, setEditing] = useState(false);
   const action = useAction();
   const drop = useAction();
 
@@ -76,6 +78,30 @@ export function PersonDetail({ id }: { id: string }) {
           <b class="stat__value">
             <LastActivity at={p.lastActivity} dash />
           </b>
+        </div>
+      </div>
+
+      <div class="card card--flat">
+        <div class="card__body">
+          <h2 class="card__title">{t("access.cardTitle")}</h2>
+          {p.access.validUntil !== null && p.access.validUntil * 1000 <= Date.now() ? (
+            <p class="card__sub card__sub--text">{t("access.ended")}</p>
+          ) : null}
+          <div class="kv kv--first">
+            <span>{t("access.until")}</span>
+            <b>{p.access.validUntil === null ? t("access.noEnd") : formatDay(p.access.validUntil, lang)}</b>
+          </div>
+          <div class="kv">
+            <span>{t("access.quotaShort")}</span>
+            <b>{p.access.quotaBytes === null ? t("access.perProfile") : formatBytes(p.access.quotaBytes, lang)}</b>
+          </div>
+          <div class="kv">
+            <span>{t("access.profiles")}</span>
+            <b>{p.access.maxProfiles === null ? t("access.defaultProfiles") : p.access.maxProfiles}</b>
+          </div>
+          <button type="button" class="btn" onClick={() => setEditing(true)}>
+            {t("access.edit")}
+          </button>
         </div>
       </div>
 
@@ -160,6 +186,17 @@ export function PersonDetail({ id }: { id: string }) {
           <p class="modal__text">{t("profile.deleteText")}</p>
           <ErrorNote error={drop.error} />
         </Modal>
+      ) : null}
+
+      {editing ? (
+        <AccessModal
+          person={p}
+          onClose={() => setEditing(false)}
+          onSaved={(d) => {
+            setEditing(false);
+            res.set(d);
+          }}
+        />
       ) : null}
 
       <PersonDialogs dialog={dialog} onClose={() => setDialog(null)} onChanged={res.reload} onDeleted={() => navigate("/people")} />

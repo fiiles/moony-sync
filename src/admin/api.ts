@@ -7,6 +7,7 @@ import { encodeConnectionCode, normalizeServerUrl } from "../connection-code.js"
 import { ADDRESS_KEY, publicAddress, savedAddress } from "../address.js";
 import { errorResponse, fromResult, json, readObject as readObjectBody, type BodyBudget } from "../http.js";
 import { normalizeName, type Person } from "../people.js";
+import { putPersonAccess } from "../person-access.js";
 import { clientKey, lastForwarded } from "../ratelimit.js";
 import { newestActivity, serverStats } from "../stats.js";
 import { blobQuotaBytes, setBlobQuotaBytes } from "../blobs.js";
@@ -232,12 +233,11 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return json({ person: personView(p, []), connectionCode: encodeConnectionCode(url, p.account) }, 201);
   });
 
-  router.get("/people/:id", (c) => {
-    const p = stores.people.get(c.req.param("id"));
-    if (!p) return personNotFound();
+  function personDetail(p: Person) {
     const vaults = stores.vaults.usage();
-    return json({
+    return {
       ...personView(p, vaults),
+      access: p.access,
       vaults: vaults
         .filter((v) => v.account === p.account)
         .map((v) => ({
@@ -249,8 +249,17 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
           kitSince: v.kitSince,
           kitLastRead: v.kitLastRead,
         })),
-    });
+    };
+  }
+
+  router.get("/people/:id", (c) => {
+    const p = stores.people.get(c.req.param("id"));
+    return p ? json(personDetail(p)) : personNotFound();
   });
+
+  router.put("/people/:id/access", (c) =>
+    putPersonAccess(stores, c.req.param("id"), c.req.raw, MAX_BODY, { budget, client: who(c) }, personDetail),
+  );
 
   router.patch("/people/:id", async (c) => {
     const id = c.req.param("id");
