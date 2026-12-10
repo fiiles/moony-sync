@@ -34,3 +34,14 @@ export function retentionDays(db: Db): number | null {
 export function setRetentionDays(db: Db, days: number | null): void {
   write(db, RETENTION_KEY, days === null ? null : String(days));
 }
+
+const SELF_DELETE_KEY = "self_delete";
+
+/** Whether a person may delete their own account (DELETE /v1/accounts/me); off by default. */
+export function selfDeleteAllowed(db: Db): boolean {
+  return read(db, SELF_DELETE_KEY) === "1";
+}
+
+export function setSelfDeleteAllowed(db: Db, on: boolean): void {
+  write(db, SELF_DELETE_KEY, on ? "1" : null);
+}

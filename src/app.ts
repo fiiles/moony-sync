@@ -16,6 +16,7 @@ import { clientKey, createLimiters } from "./ratelimit.js";
 import { createBlobFiles, type BlobFiles } from "./blob-files.js";
 import { createBlobs, type Blobs } from "./blobs.js";
 import { createKits, type Kits } from "./kits.js";
+import { selfDeleteAllowed } from "./server-settings.js";
 import { createRemoval, type Removal } from "./removal.js";
 import { createUsage, type Usage } from "./usage.js";
 import { createSnapshots, type Snapshots } from "./snapshots.js";
@@ -104,7 +105,8 @@ export function createApp(given: Deps): {
       name: "moony-sync",
       version: deps.config.version,
       protocol: PROTOCOL,
-      features: FEATURES,
+      // The self-delete setting can change while the server runs, so it is read per request.
+      features: selfDeleteAllowed(deps.db) ? [...FEATURES, "self-delete"] : FEATURES,
       mode: "self_hosted",
     });
   });

@@ -17,6 +17,10 @@ All notable changes to the Moony sync server are documented in this file. The fo
 - **Retention after access ends**: a server setting that keeps a person's data readable for a set
   number of days after their `validUntil` and then deletes them in the daily pass. Off by default;
   blocking never deletes.
+- **People may delete their own account** (feature `self-delete`, listed by `GET /v1/server` only
+  while on): a server setting, off by default. When on, `DELETE /v1/accounts/me` with the current
+  token of the person's only profile removes the person and their data; the account number alone
+  never deletes.
 
 ### Changed
 
