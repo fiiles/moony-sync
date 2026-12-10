@@ -34,6 +34,11 @@ export function operatorRoutes(deps: AppDeps, stores: Stores, budget: BodyBudget
   const callerOf = (c: Context<Env>): string => clientKey(c.req.raw, c.env.clientAddress, deps.config.trustProxy);
 
   r.use("*", async (c, next) => {
+    // A request that went through a proxy is not a same-machine caller: the interface is not for the internet.
+    // Answered before the token is looked at, and not counted against the failure limit.
+    if (c.req.header("x-forwarded-for") !== undefined || c.req.header("forwarded") !== undefined) {
+      return errorResponse(404, "not_found");
+    }
     const caller = callerOf(c);
     if (calls.hit(caller)) return errorResponse(429, "rate_limited");
     if (!operatorTokenMatches(c.req.header("authorization"), token)) {

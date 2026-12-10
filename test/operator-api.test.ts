@@ -109,6 +109,21 @@ describe("guard", () => {
   });
 });
 
+describe("requests that came through a proxy", () => {
+  it("with X-Forwarded-For or Forwarded are 404 not_found even with the right token, and are not counted as failures", async () => {
+    const t = testApp({ operatorToken: TOKEN });
+    for (const h of <Record<string, string>[]>[{ "x-forwarded-for": "203.0.113.9" }, { forwarded: "for=203.0.113.9" }]) {
+      for (let i = 0; i < 30; i++) {
+        const r = await op(t, "GET", "stats", undefined, TOKEN, h);
+        expect([r.status, await json(r)]).toEqual([404, { error: "not_found" }]);
+      }
+      const wrong = await op(t, "GET", "stats", undefined, WRONG, h);
+      expect(wrong.status).toBe(404);
+    }
+    expect((await op(t, "GET", "stats")).status).toBe(200);
+  });
+});
+
 describe("people", () => {
   it("POST people creates a person and answers the account and the connection code", async () => {
     const t = testApp({ operatorToken: TOKEN, publicUrl: ADDRESS });
