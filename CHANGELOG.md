@@ -6,6 +6,10 @@ All notable changes to the Moony sync server are documented in this file. The fo
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+It works with every Moony version that speaks protocol 3; apps ignore what they do not know.
+
 ### Added
 
 - **Usage for devices** (feature `usage`): `GET /v1/accounts/me` reports what the person stores
@@ -69,5 +73,6 @@ The first public version. It works with Moony 1.4.1 and newer.
   contains account numbers, tokens, IDs, file paths or client addresses, and the database is
   readable by the server's user only.
 
-[Unreleased]: https://github.com/fiiles/moony-sync/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/fiiles/moony-sync/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/fiiles/moony-sync/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fiiles/moony-sync/releases/tag/v1.0.0

@@ -33,7 +33,7 @@ once from the source of the latest release:
 ```bash
 git clone https://github.com/fiiles/moony-sync.git
 cd moony-sync
-git checkout v1.0.0                    # the latest release, see CHANGELOG.md
+git checkout v1.1.0                    # the latest release, see CHANGELOG.md
 mkdir -m 700 data && sudo chown 1000:1000 data   # the container runs as user "node" (uid 1000)
 docker compose up -d --build
 docker compose logs moony-sync         # shows the one-time setup code
@@ -254,7 +254,7 @@ delete a person, and read the server's counts. The routes are in
 `/operator/v1` from the same machine or a private network. The token can do everything about
 people that the admin can, so treat it like the admin password. It is never written to the log.
 Ten wrong tokens a minute from one address make further wrong tokens answer `429`; the right
-token keeps working.
+token is never refused by that failure limit (the overall limit of 600 calls a minute counts every call).
 
 ## Update
 

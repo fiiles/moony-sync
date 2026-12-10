@@ -315,7 +315,8 @@ while a person's `usage` counts the newest snapshot of each profile only, so the
 
 Limits: 600 calls a minute per client key (every call, before the token), and 10 failed calls
 (missing or wrong token) a minute per client key; past that only failures answer
-`429 rate_limited`, the right token is never refused by it.
+`429 rate_limited`; the right token is never refused by the failure limit (the overall limit counts
+every call).
 
 ## HTTP API
 
