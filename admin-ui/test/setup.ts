@@ -16,6 +16,11 @@ export interface Mock {
   calls: { method: string; path: string; body: any }[];
 }
 
+/** Routes every screen may call that a test does not care about. A test's own route wins. */
+const DEFAULT_ROUTES: Record<string, Handler> = {
+  "GET settings/people": () => ({ json: { retentionDays: null, selfDelete: false } }),
+};
+
 /** Installs a fetch that answers "METHOD path" (path below /admin/api) from `routes`. */
 export function installMock(routes: Record<string, Handler>): Mock {
   const mock: Mock = { routes, calls: [] };
@@ -26,7 +31,7 @@ export function installMock(routes: Record<string, Handler>): Mock {
       const path = String(url).replace(/^\/admin\/api\//, "");
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
       mock.calls.push({ method, path, body });
-      const handler = mock.routes[`${method} ${path}`];
+      const handler = mock.routes[`${method} ${path}`] ?? DEFAULT_ROUTES[`${method} ${path}`];
       if (!handler) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
       const r = await handler(body, { method, path });
       const status = r.status ?? (r.json === undefined ? 204 : 200);

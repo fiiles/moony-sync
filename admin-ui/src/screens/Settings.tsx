@@ -272,6 +272,80 @@ function LogoutAllCard() {
   );
 }
 
+const MAX_RETENTION_DAYS = 3650;
+
+/** Retention days after the end of access, and whether people may delete their own account. */
+function PeopleRulesCards() {
+  const { t } = useI18n();
+  const res = useResource(() => api.peopleSettings());
+  const save = useAction();
+  const toggle = useAction();
+  const [value, setValue] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const s = res.data;
+  if (!s) return res.error ? <LoadError message={errorMessage(t, res.error)} onRetry={res.reload} /> : <div class="skeleton skeleton--card" />;
+  const current = value ?? (s.retentionDays === null ? "" : String(s.retentionDays));
+  return (
+    <>
+      <form
+        class="card card--flat"
+        noValidate
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaved(false);
+          const text = current.trim();
+          if (text !== "" && (!/^\d{1,4}$/.test(text) || Number(text) < 1 || Number(text) > MAX_RETENTION_DAYS)) {
+            setInvalid(true);
+            return;
+          }
+          setInvalid(false);
+          const r = await save.run(() => api.saveRetention(text === "" ? null : Number(text)));
+          if (r.ok) {
+            res.set({ ...s, retentionDays: r.value.retentionDays });
+            setValue(null);
+            setSaved(true);
+          }
+        }}
+      >
+        <div class="card__body">
+          <h2 class="card__title">{t("retention.title")}</h2>
+          <p class="card__sub card__sub--text">{t("retention.text")}</p>
+          <Field label={t("retention.label")} value={current} onValue={(v) => { setValue(v); setSaved(false); setInvalid(false); }} mono inputMode="numeric" autocapitalize="off" spellcheck={false} invalid={invalid} />
+          <ErrorNote error={invalid ? null : save.error} extra={invalid ? t("err.invalid_retention") : null} />
+          {saved ? <p class="ok-note" role="status">{t("retention.saved")}</p> : null}
+          <button type="submit" class="btn" disabled={save.busy}>
+            {t("retention.save")}
+          </button>
+        </div>
+      </form>
+      <div class="card card--flat">
+        <div class="setting-row">
+          <div>
+            <b>{t("selfDelete.title")}</b>
+            <small>{t("selfDelete.text")}</small>
+          </div>
+          <label class="switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={t("selfDelete.title")}
+              checked={s.selfDelete}
+              disabled={toggle.busy}
+              onChange={async (e) => {
+                const on = (e.currentTarget as HTMLInputElement).checked;
+                const r = await toggle.run(() => api.saveSelfDelete(on));
+                res.set({ ...s, selfDelete: r.ok ? r.value.selfDelete : s.selfDelete });
+              }}
+            />
+          </label>
+        </div>
+        <ErrorNote error={toggle.error} />
+      </div>
+    </>
+  );
+}
+
 export function Settings() {
   const { t } = useI18n();
   return (
@@ -280,6 +354,7 @@ export function Settings() {
       <div class="settings-stack">
         <AddressCard />
         <QuotaCard />
+        <PeopleRulesCards />
         <PasswordCard />
         <TwoFactorCard />
         <LogoutAllCard />

@@ -105,9 +105,24 @@ server and the limit that applies.
 
 **Limits per person.** On a person's page, **Edit access** sets three limits, each optional:
 *Valid until* (after that day, counted in UTC, the person's devices can only read, as after a
-block), a *storage limit* on everything the person stores in all their profiles (while it is set
-it replaces the limit per profile; when it is full, new documents and photos wait and everything
-else keeps syncing), and the most *profiles* the person may create (5 when empty).
+block; what happens to the data then is set under *When access ends* below), a *storage limit*
+on everything the person stores in all their profiles (while it is set it replaces the limit per
+profile; when it is full, new documents and photos wait and everything else keeps syncing), and
+the most *profiles* the person may create (5 when empty).
+
+## When access ends
+
+Settings, **Keeping data after access ends**. Empty (the default): when a person's *valid until*
+date passes, their devices stop writing and can read for 30 days, and the data stay on the
+server until you delete the person. With a number of days N: the devices can read for N days
+after that date, then the server deletes the person, their profiles and their files by itself in
+its daily run. A blocked person is never deleted this way; blocking keeps its own rule.
+
+Settings, **People may delete their own account** (off by default). When on, the Moony app can
+delete a person's account and their data on this server from one of their devices, with the
+token of that profile; a person with more than one profile deletes the others first. The account
+number or the connection code alone never deletes anything. While it is on, `GET /v1/server`
+lists the feature `self-delete`.
 
 ## https behind a reverse proxy
 

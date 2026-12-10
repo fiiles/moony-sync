@@ -26,6 +26,8 @@ All notable changes to the Moony sync server are documented in this file. The fo
   the server's counts. Off unless `OPERATOR_TOKEN` is set; keep it off the public proxy.
 - The admin's person page shows and edits a person's access: valid until, storage limit and
   profiles at most.
+- The admin's Settings page has *Keeping data after access ends* (days, empty = keep) and
+  *People may delete their own account*.
 
 ### Changed
 

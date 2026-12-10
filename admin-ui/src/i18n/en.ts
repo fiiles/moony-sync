@@ -202,7 +202,7 @@ export const en = {
 
   "settings.eyebrow": "Your server",
   "settings.title": "Settings",
-  "settings.lead": "Address, space for documents and photos, administrator account, second factor and language.",
+  "settings.lead": "Address, space for documents and photos, what happens when access ends, administrator account, second factor and language.",
   "settings.addressTitle": "Address apps use",
   "settings.addressText": "This address goes into every connection code. Devices that have already joined keep the address they have, so they must still be able to reach the old address, or be set up again.",
   "settings.addressSave": "Save address",
@@ -268,6 +268,14 @@ export const en = {
   "access.noEnd": "No end",
   "access.ended": "Access has ended. The devices can only read.",
   "access.invalid": "Check the values: a date, a whole number of MiB and 1 to 100 profiles.",
+  "err.invalid_retention": "Enter a whole number of days from 1 to 3650, or leave the field empty.",
+  "retention.title": "Keeping data after access ends",
+  "retention.text": "For people with a 'valid until' date. Empty: the data stay on the server and can be read for 30 days after that date, then they stay until you delete the person. With a number of days: the devices can read for that many days after the date, then the server deletes the person, their profiles and their files by itself. A blocked person is never deleted this way.",
+  "retention.label": "Days after the end (empty: keep)",
+  "retention.save": "Save days",
+  "retention.saved": "Saved.",
+  "selfDelete.title": "People may delete their own account",
+  "selfDelete.text": "When on, the Moony app can delete a person's account and their data on this server from their device, with the token of their only profile. When off, only you delete people.",
 } as const;
 
 export type Key = keyof typeof en;

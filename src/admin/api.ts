@@ -11,7 +11,8 @@ import { putPersonAccess } from "../person-access.js";
 import { clientKey, lastForwarded } from "../ratelimit.js";
 import { newestActivity, serverStats } from "../stats.js";
 import { blobQuotaBytes, setBlobQuotaBytes } from "../blobs.js";
-import { MAX_BLOB_QUOTA_BYTES } from "../limits.js";
+import { MAX_BLOB_QUOTA_BYTES, MAX_RETENTION_DAYS } from "../limits.js";
+import { retentionDays, selfDeleteAllowed, setRetentionDays, setSelfDeleteAllowed } from "../server-settings.js";
 import type { ProxyWatch } from "../proxy-watch.js";
 import { backupFileName, createBackupStream, estimateBackupBytes } from "./backup.js";
 import { setSetting, type Auth, type SessionInfo } from "./auth.js";
@@ -335,6 +336,29 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     if (url === null) return errorResponse(400, "invalid_address");
     setSetting(db, ADDRESS_KEY, url);
     return json({ publicUrl: url });
+  });
+
+  router.get("/settings/people", () => json({ retentionDays: retentionDays(db), selfDelete: selfDeleteAllowed(db) }));
+
+  router.put("/settings/people", async (c) => {
+    const b = await readObject(c);
+    if (b instanceof Response) return b;
+    const keys = Object.keys(b);
+    if (keys.length !== 1) return errorResponse(400, "invalid_request");
+    if (keys[0] === "retentionDays") {
+      const n = b.retentionDays;
+      if (n !== null && (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_RETENTION_DAYS)) {
+        return errorResponse(400, "invalid_retention");
+      }
+      // The check above leaves null or a whole number in range.
+      setRetentionDays(db, n as number | null);
+      return json({ retentionDays: n });
+    }
+    if (keys[0] === "selfDelete" && typeof b.selfDelete === "boolean") {
+      setSelfDeleteAllowed(db, b.selfDelete);
+      return json({ selfDelete: b.selfDelete });
+    }
+    return errorResponse(400, "invalid_request");
   });
 
   router.get("/backup/size", () => json({ estimatedBytes: estimateBackupBytes(db, config.dataDir) }));

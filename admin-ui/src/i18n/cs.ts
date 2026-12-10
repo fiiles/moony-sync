@@ -203,7 +203,7 @@ export const cs: Record<Key, string> = {
 
   "settings.eyebrow": "Váš server",
   "settings.title": "Nastavení",
-  "settings.lead": "Adresa, místo na dokumenty a fotky, účet správce, druhý faktor a jazyk.",
+  "settings.lead": "Adresa, místo na dokumenty a fotky, co se stane po skončení přístupu, účet správce, druhý faktor a jazyk.",
   "settings.addressTitle": "Adresa pro aplikaci",
   "settings.addressText": "Tato adresa se zapíše do každého připojovacího kódu. Zařízení, která už se připojila, si ponechají adresu, kterou mají, takže na původní adrese musí být server dál dostupný, nebo je třeba zařízení nastavit znovu.",
   "settings.addressSave": "Uložit adresu",
@@ -269,4 +269,12 @@ export const cs: Record<Key, string> = {
   "access.noEnd": "Bez konce",
   "access.ended": "Přístup skončil. Zařízení už jen čtou.",
   "access.invalid": "Zkontrolujte hodnoty: datum, celý počet MiB a 1 až 100 profilů.",
+  "err.invalid_retention": "Zadejte celý počet dní od 1 do 3650, nebo pole nechte prázdné.",
+  "retention.title": "Data po skončení přístupu",
+  "retention.text": "Pro osoby s datem „platí do“. Prázdné: data zůstanou na serveru, 30 dní po tom datu je jde číst a potom zůstanou, dokud osobu nesmažete. S počtem dní: zařízení mohou tolik dní po tom datu číst, potom server osobu, její profily a soubory sám smaže. Zablokovaná osoba se takto nikdy nesmaže.",
+  "retention.label": "Dní po konci (prázdné: ponechat)",
+  "retention.save": "Uložit dny",
+  "retention.saved": "Uloženo.",
+  "selfDelete.title": "Osoby smí smazat vlastní účet",
+  "selfDelete.text": "Když je zapnuto, aplikace Moony může ze zařízení osoby smazat její účet a data na tomto serveru, s tokenem jejího jediného profilu. Když je vypnuto, osoby mažete jen vy.",
 };

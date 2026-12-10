@@ -249,6 +249,8 @@ numbers never appear in answers, except inside a connection code.
 | `DELETE` | `/admin/api/people/:id/vaults/:vaultId` | `204`; removes one profile of that person |
 | `GET` | `/admin/api/settings` | `{publicUrl, blobQuotaBytes}` (the saved address or `null`; the per-vault blob quota, default 10 GiB) |
 | `PUT` | `/admin/api/settings` | Exactly one key. `{publicUrl: string \| null}` → `{publicUrl}`, the normalised value; `400 invalid_address`. `{blobQuotaBytes: integer}` (0 to 2^50) → `{blobQuotaBytes}`; `400 invalid_quota`. No key, both or another key: `400 invalid_request` |
+| `GET` | `/admin/api/settings/people` | `{"retentionDays": number \| null, "selfDelete": bool}`: the retention days after the end of access (none = keep) and whether people may delete their own account |
+| `PUT` | `/admin/api/settings/people` | Exactly one key. `{retentionDays: 1–3650 \| null}` → `{retentionDays}`; `400 invalid_retention`. `{selfDelete: bool}` → `{selfDelete}`. Anything else `400 invalid_request` |
 | `GET` | `/admin/api/backup/size` | `{estimatedBytes}`: what the archive will roughly weigh (an estimate, the database copy differs from the files) |
 | `GET` | `/admin/api/backup` | `application/x-tar`, `moony-sync-backup-<YYYYMMDD-HHmm>.tar` (UTC) |
 

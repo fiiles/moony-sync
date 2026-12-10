@@ -125,6 +125,10 @@ export const api = {
   settings: () => request<{ publicUrl: string | null; blobQuotaBytes: number }>("GET", "settings"),
   saveBlobQuota: (blobQuotaBytes: number) => request<{ blobQuotaBytes: number }>("PUT", "settings", { blobQuotaBytes }),
   backupSize: () => request<{ estimatedBytes: number }>("GET", "backup/size"),
+  peopleSettings: () => request<{ retentionDays: number | null; selfDelete: boolean }>("GET", "settings/people"),
+  saveRetention: (retentionDays: number | null) =>
+    request<{ retentionDays: number | null }>("PUT", "settings/people", { retentionDays }),
+  saveSelfDelete: (selfDelete: boolean) => request<{ selfDelete: boolean }>("PUT", "settings/people", { selfDelete }),
   saveAddress: (publicUrl: string) => request<{ publicUrl: string }>("PUT", "settings", { publicUrl }),
 };
 
