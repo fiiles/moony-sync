@@ -295,16 +295,9 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   });
 
   router.delete("/people/:id", (c) => {
-    const p = stores.people.get(c.req.param("id"));
-    if (!p) return personNotFound();
-    // One transaction: from its commit on, the account is unknown and every vault row is gone, so
-    // every vault call fails at once (a snapshot upload in flight is refused when it is
-    // recorded, and its route removes the file). Files go afterwards; a leftover is swept.
-    const ids = db.transaction(() => {
-      stores.people.remove(p.id);
-      return stores.vaults.dropAccount(p.account);
-    })();
-    stores.vaults.finishWipes(ids);
+    // One transaction, then the files (src/removal.ts): a snapshot upload in flight is refused
+    // when it is recorded, and its route removes the file.
+    if (!stores.removal.removePerson(c.req.param("id"))) return personNotFound();
     return noContent();
   });
 

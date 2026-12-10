@@ -16,6 +16,7 @@ import { clientKey, createLimiters } from "./ratelimit.js";
 import { createBlobFiles, type BlobFiles } from "./blob-files.js";
 import { createBlobs, type Blobs } from "./blobs.js";
 import { createKits, type Kits } from "./kits.js";
+import { createRemoval, type Removal } from "./removal.js";
 import { createUsage, type Usage } from "./usage.js";
 import { createSnapshots, type Snapshots } from "./snapshots.js";
 import { createVaults, type Vaults } from "./vaults.js";
@@ -55,6 +56,7 @@ export interface Stores {
   mailboxes: Mailboxes;
   kits: Kits;
   usage: Usage;
+  removal: Removal;
 }
 
 export function createApp(given: Deps): {
@@ -82,6 +84,7 @@ export function createApp(given: Deps): {
     blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles, usage),
     kits: createKits(deps.db, deps.clock, people, vaults),
     usage,
+    removal: createRemoval(deps.db, people, vaults),
   };
   const app = new Hono<{ Bindings: AppBindings }>();
 

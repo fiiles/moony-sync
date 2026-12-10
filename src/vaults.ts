@@ -21,7 +21,6 @@ import {
   OP_RETENTION_SECONDS,
   ORPHAN_SNAPSHOT_AGE_SECONDS,
   PREVIOUS_TOKEN_SECONDS,
-  READ_GRACE_SECONDS,
   SNAPSHOTS_KEPT,
 } from "./limits.js";
 import { kitRows, type KitInfo } from "./kits.js";
@@ -239,8 +238,9 @@ export function createVaults(
 
   function entitled(m: Meta, access: Access, now: number): boolean {
     if (access === "owner") return true;
-    const paidUntil = paidUntilOf(m);
-    return access === "write" ? paidUntil > now : paidUntil + READ_GRACE_SECONDS > now;
+    if (access === "write") return paidUntilOf(m) > now;
+    // Reads: until the person's data stop being readable (people.readableUntil).
+    return (people.readableUntil(m.account) ?? 0) > now;
   }
 
   /** Who a token hash belongs to: the current token, a token rotated away less than 30 days ago

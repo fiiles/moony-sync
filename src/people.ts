@@ -6,7 +6,8 @@ import type { Clock } from "./clock.js";
 import type { Db } from "./db.js";
 import { randomAccountNumber } from "./encoding.js";
 import { fail, type Result } from "./http.js";
-import { MAX_PERSON_QUOTA_BYTES, MAX_PROFILE_LIMIT, SELF_HOSTED_PAID_UNTIL } from "./limits.js";
+import { DAY, MAX_PERSON_QUOTA_BYTES, MAX_PROFILE_LIMIT, READ_GRACE_SECONDS, SELF_HOSTED_PAID_UNTIL } from "./limits.js";
+import { retentionDays } from "./server-settings.js";
 
 export type PersonState = "active" | "blocked";
 
@@ -42,6 +43,13 @@ export interface People {
   setAccess(id: string, access: PersonAccess): Result;
   /** null = unknown account; active → validUntil, or SELF_HOSTED_PAID_UNTIL without one; blocked → the time of the block. */
   paidUntil(account: string): number | null;
+  /** Until when the person's profiles may be read (reads are allowed while it is later than now):
+   *  30 days after the end of access, or the retention days after validUntil for an active person
+   *  when the server sets them. null = unknown account. */
+  readableUntil(account: string): number | null;
+  /** IDs of active people whose validUntil lies the retention days in the past; none while the
+   *  server keeps data (no retention days). The daily pass removes them. */
+  retentionDue(): string[];
 }
 
 /** Trimmed, 1–80 characters; null when invalid. */
@@ -108,6 +116,9 @@ export function createPeople(db: Db, clock: Clock): People {
   );
   const del = db.prepare("DELETE FROM people WHERE id = ?");
   const updateAccess = db.prepare("UPDATE people SET valid_until = ?, quota_bytes = ?, max_profiles = ? WHERE id = ?");
+  const selectDue = db.prepare(
+    "SELECT id FROM people WHERE state = 'active' AND valid_until IS NOT NULL AND valid_until <= ? ORDER BY created_at, rowid",
+  );
 
   return {
     create(name) {
@@ -152,6 +163,19 @@ export function createPeople(db: Db, clock: Clock): People {
       const r = selectAccount.get(account) as Row | undefined;
       if (!r) return null;
       return r.state === "active" ? (r.valid_until ?? SELF_HOSTED_PAID_UNTIL) : (r.blocked_at ?? 0);
+    },
+    readableUntil(account) {
+      const r = selectAccount.get(account) as Row | undefined;
+      if (!r) return null;
+      if (r.state === "blocked") return (r.blocked_at ?? 0) + READ_GRACE_SECONDS;
+      if (r.valid_until === null) return SELF_HOSTED_PAID_UNTIL + READ_GRACE_SECONDS;
+      const days = retentionDays(db);
+      return r.valid_until + (days === null ? READ_GRACE_SECONDS : days * DAY);
+    },
+    retentionDue() {
+      const days = retentionDays(db);
+      if (days === null) return [];
+      return (selectDue.all(clock() - days * DAY) as { id: string }[]).map((r) => r.id);
     },
   };
 }

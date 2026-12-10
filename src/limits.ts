@@ -29,6 +29,9 @@ export const MAX_PERSON_QUOTA_BYTES = 2 ** 50;
 export const OP_RETENTION_SECONDS = 30 * DAY;
 /** A blocked person's vault stays readable this long after the block. */
 export const READ_GRACE_SECONDS = 30 * DAY;
+
+/** The most days the admin may keep a person's data readable after their access ended. */
+export const MAX_RETENTION_DAYS = 3650;
 /** A token that a rotation retired stays valid, read-only, this long; its rekey bundle is
  *  kept as long. */
 export const PREVIOUS_TOKEN_SECONDS = 30 * DAY;

@@ -6,7 +6,7 @@ import { HOUSEKEEPING_INTERVAL_SECONDS, MAILBOX_SWEEP_INTERVAL_SECONDS } from ".
 
 export function startHousekeeping(
   deps: Pick<Deps, "log">,
-  stores: Pick<Stores, "vaults" | "mailboxes" | "blobs">,
+  stores: Pick<Stores, "vaults" | "mailboxes" | "blobs"> & Partial<Pick<Stores, "removal">>,
   intervalSeconds: number = HOUSEKEEPING_INTERVAL_SECONDS,
 ): { runOnce(): void; stop(): void } {
   // One failing step must not stop the others; log lines carry no IDs.
@@ -19,6 +19,9 @@ export function startHousekeeping(
   };
 
   function runOnce(): void {
+    // People whose data the server no longer keeps go first, so their vaults are not swept below.
+    const removal = stores.removal;
+    if (removal) attempt("retention", () => removal.housekeep());
     let ids: string[] = [];
     attempt("listing vaults", () => {
       ids = stores.vaults.listIds();

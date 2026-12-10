@@ -14,6 +14,9 @@ All notable changes to the Moony sync server are documented in this file. The fo
 - **Limits per person**: an end of access (`validUntil`), a storage limit on everything a person
   stores (checked on attachment upload) and a profile limit, each optional. Without them a person
   behaves as before. Database migration 10.
+- **Retention after access ends**: a server setting that keeps a person's data readable for a set
+  number of days after their `validUntil` and then deletes them in the daily pass. Off by default;
+  blocking never deletes.
 
 ### Changed
 

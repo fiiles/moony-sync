@@ -162,14 +162,20 @@ would plug in.
   restores the person's end of access (or the constant). Unknown account → none (`404 account_not_found`).
 - **Writes** (push ops, snapshots, creating a vault) need `paidUntil > now` and the current token:
   `402 payment_required` otherwise.
-- **Reads** (pull ops, fetch snapshot, rekey bundles, vault info) are allowed until 30 days after
-  `paidUntil`, so a blocked person's device can still be restored. Pull and snapshot (and the blob
+- **Reads** (pull ops, fetch snapshot, rekey bundles, vault info, the Kit) are allowed until
+  `people.readableUntil(account)`: 30 days after `paidUntil`, so a blocked person's device can
+  still be restored, or the retention days after `validUntil` (below). Pull and snapshot (and the blob
   reads) need the current token; a previous token reads only the vault info and the rekey bundles.
 - **Token rotation and vault deletion** need the current token only, no entitlement. A previous
   (read-only) token can do neither.
-- **Blocking never deletes.** There is no retention deletion by age: data goes when the admin
+- **Blocking never deletes.** A block is never a reason to delete: data goes when the admin
   deletes the person or a profile, or the app deletes its vault. After the 30 days, reads of a
   blocked person answer as for any lapsed account until the person is unblocked.
+- **Retention.** The server setting *retention days* (`retention_days`, 1–3650, none by default)
+  applies to an active person whose `validUntil` has passed: reads stay allowed that many days
+  after `validUntil`, then the daily pass removes the person as in *Deleting a person*. From that
+  moment reads answer `402` at request time too. Without the setting nothing is deleted by age, as
+  in 1.0.0. A blocked person keeps the rule above (30 days of reads, never deleted).
 - **Deleting a person** removes the person, all their vault rows and then their snapshot and blob files, in
   one step from the callers' point of view: from the commit on, vault calls answer
   `404 vault_not_found` (the app shows "the synced data were deleted") and the connection code
@@ -461,6 +467,8 @@ work; every time rule is also enforced at request time.
   and are over an hour old (an upload whose request died between the file write and the record),
   does the same for blob files without a record, and drops blob records whose file is gone (so the
   devices upload that blob again).
+- **Retention** (only with retention days set): removes the people whose data are no longer kept,
+  first in every run.
 - **Mailboxes:** burns open mailboxes past their 10 minutes (deleting the slots) and drops
   tombstones older than 24 hours. This part also runs on its own every 60 seconds.
 - **Sweep:** finishes pending deletions, and removes snapshot directories of vaults that have no
@@ -496,6 +504,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Rotation body / Kit setup body | 768 KiB / 384 KiB |
 | Previous token (read-only) and rekey bundle | 30 days after the rotation |
 | Read grace after a block | 30 days |
+| Reads after `validUntil`, then deletion | 30 days of reads and nothing deleted; with retention days N (1–3650), N days, then the person is deleted |
 | Vaults per account | 5, or the person's `maxProfiles` (1–100) |
 | Pairing slot | 1 byte – 64 KiB, write-once, read-once |
 | Pairing mailbox lifetime | 10 minutes (ID burnt 24 h more); contents swept within a minute after |
