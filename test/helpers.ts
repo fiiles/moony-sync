@@ -21,6 +21,7 @@ export function testApp(overrides: Partial<Config> = {}, prepare?: (dataDir: str
     trustProxy: false,
     require2fa: false,
     setupCode: null,
+    operatorToken: null,
     version: "1.0.0",
     ...overrides,
   };

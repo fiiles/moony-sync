@@ -21,6 +21,9 @@ All notable changes to the Moony sync server are documented in this file. The fo
   while on): a server setting, off by default. When on, `DELETE /v1/accounts/me` with the current
   token of the person's only profile removes the person and their data; the account number alone
   never deletes.
+- **Operator interface** under `/operator/v1` for scripts and companion services: add a person,
+  read one by account number (in the `Moony-Account` header), set their limits, delete them, read
+  the server's counts. Off unless `OPERATOR_TOKEN` is set; keep it off the public proxy.
 
 ### Changed
 

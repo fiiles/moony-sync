@@ -10,6 +10,7 @@ import { createBodyBudget, errorResponse, json, type BodyBudget } from "./http.j
 import { diskFreeBytes, type FreeBytes } from "./disk.js";
 import { MAX_INFLIGHT_BODY_BYTES } from "./limits.js";
 import { createMailboxes, type Mailboxes } from "./mailboxes.js";
+import { operatorRoutes } from "./operator-api.js";
 import { createProxyWatch } from "./proxy-watch.js";
 import { createPeople, type People } from "./people.js";
 import { clientKey, createLimiters } from "./ratelimit.js";
@@ -117,6 +118,10 @@ export function createApp(given: Deps): {
   // the one secret allowed there; the server never logs anything else secret.
   if (auth.setupNeeded()) deps.log(`Setup code: ${auth.setupCode()}`);
   app.route("/admin/api", adminRoutes(deps, stores, auth, budget, proxyWatch));
+  // The operator interface exists only when its token is set; otherwise its paths are unknown.
+  if (deps.config.operatorToken !== null) {
+    app.route("/operator/v1", operatorRoutes(deps, stores, budget, deps.config.operatorToken));
+  }
 
   // The admin interface: files, and index.html for its own paths. API paths never get the page.
   const serveUi = createStaticHandler(deps.uiDir ?? DEFAULT_UI_DIR);

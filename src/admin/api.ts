@@ -4,14 +4,16 @@
 import { Hono, type Context } from "hono";
 import type { AppBindings, AppDeps, Stores } from "../app.js";
 import { encodeConnectionCode, normalizeServerUrl } from "../connection-code.js";
-import { errorResponse, fromResult, json, readJson, type BodyBudget } from "../http.js";
+import { ADDRESS_KEY, publicAddress, savedAddress } from "../address.js";
+import { errorResponse, fromResult, json, readObject as readObjectBody, type BodyBudget } from "../http.js";
 import { normalizeName, type Person } from "../people.js";
 import { clientKey, lastForwarded } from "../ratelimit.js";
+import { newestActivity, serverStats } from "../stats.js";
 import { blobQuotaBytes, setBlobQuotaBytes } from "../blobs.js";
 import { MAX_BLOB_QUOTA_BYTES } from "../limits.js";
 import type { ProxyWatch } from "../proxy-watch.js";
 import { backupFileName, createBackupStream, estimateBackupBytes } from "./backup.js";
-import { getSetting, setSetting, type Auth, type SessionInfo } from "./auth.js";
+import { setSetting, type Auth, type SessionInfo } from "./auth.js";
 
 export const COOKIE = "moony_admin";
 const MAX_BODY = 16 * 1024;
@@ -87,14 +89,8 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   const mustEnrol = (s: SessionInfo): boolean => config.require2fa && !s.twoFactor;
 
   /** A JSON object body, or the error response to return. */
-  async function readObject(c: Ctx): Promise<Record<string, unknown> | Response> {
-    const r = await readJson(c.req.raw, MAX_BODY, { budget, client: who(c) });
-    if ("error" in r) return errorResponse(r.status, r.error);
-    if (typeof r.value !== "object" || r.value === null || Array.isArray(r.value)) {
-      return errorResponse(400, "invalid_request");
-    }
-    return r.value as Record<string, unknown>;
-  }
+  const readObject = (c: Ctx): Promise<Record<string, unknown> | Response> =>
+    readObjectBody(c.req.raw, MAX_BODY, { budget, client: who(c) });
   const sessionOf = (c: Ctx): SessionInfo => c.get("session")!;
 
   // The one guard: origin, then session, then forced enrolment. Public routes skip the session.
@@ -180,14 +176,8 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   // except inside a connection code.
   // -------------------------------------------------------------------------------------------
 
-  const ADDRESS_KEY = "public_url";
-  const savedAddress = (): string | null => getSetting(db, ADDRESS_KEY);
   /** The address people connect to: the saved one, else PUBLIC_URL, else none. */
-  const address = (): string | null =>
-    savedAddress() ?? (config.publicUrl !== null ? normalizeServerUrl(config.publicUrl) : null);
-
-  const newest = (a: number | null, b: number | null): number | null =>
-    a === null ? b : b === null ? a : Math.max(a, b);
+  const address = (): string | null => publicAddress(db, config);
 
   type VaultUsage = ReturnType<typeof stores.vaults.usage>[number];
 
@@ -199,7 +189,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
       state: p.state,
       profiles: mine.length,
       bytes: mine.reduce((n, v) => n + v.bytes, 0),
-      lastActivity: mine.reduce<number | null>((m, v) => newest(m, v.lastActivity), null),
+      lastActivity: newestActivity(mine),
       createdAt: p.createdAt,
     };
   }
@@ -207,7 +197,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   const personNotFound = (): Response => errorResponse(404, "person_not_found");
 
   router.get("/overview", async (c) => {
-    const vaults = stores.vaults.usage();
+    const stats = serverStats(stores);
     const url = new URL(c.req.url);
     const host = (c.req.header("host") ?? url.host).toLowerCase();
     const hostname = host.replace(/:\d+$/, "");
@@ -215,11 +205,11 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return json({
       address: address(),
       addressSuggestion: ownOrigin(c),
-      people: stores.people.list().length,
-      profiles: vaults.length,
-      bytesUsed: vaults.reduce((n, v) => n + v.bytes, 0),
+      people: stats.people,
+      profiles: stats.profiles,
+      bytesUsed: stats.bytesUsed,
       bytesFree,
-      lastActivity: vaults.reduce<number | null>((m, v) => newest(m, v.lastActivity), null),
+      lastActivity: stats.lastActivity,
       version: config.version,
       proxyWarning: proxyWatch.warning(),
       insecure: !isHttps(c) && hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "[::1]",
@@ -312,7 +302,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return noContent();
   });
 
-  router.get("/settings", () => json({ publicUrl: savedAddress(), blobQuotaBytes: blobQuotaBytes(db) }));
+  router.get("/settings", () => json({ publicUrl: savedAddress(db), blobQuotaBytes: blobQuotaBytes(db) }));
 
   router.put("/settings", async (c) => {
     const b = await readObject(c);

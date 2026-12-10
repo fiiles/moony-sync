@@ -91,3 +91,14 @@ export const KIT_READS_PER_MINUTE = 120;
 export const KIT_CLIENT_FAILURES_PER_MINUTE = 10;
 /** Failed GET /kit attempts (401 only) per vault and hour; a right token is never refused by it. */
 export const KIT_VAULT_FAILURES_PER_HOUR = 30;
+
+/** OPERATOR_TOKEN: 32 to 256 visible ASCII characters; anything else stops the server at start. */
+export const MIN_OPERATOR_TOKEN_LENGTH = 32;
+export const MAX_OPERATOR_TOKEN_LENGTH = 256;
+/** Operator interface calls per client key and minute, counted before the token is looked at. */
+export const OPERATOR_CALLS_PER_MINUTE = 600;
+/** Failed operator calls (missing or wrong token) per client key and minute; past it only
+ *  failures answer 429, so the right token is never refused by it. */
+export const OPERATOR_FAILURES_PER_MINUTE = 10;
+/** Operator interface request body. */
+export const MAX_OPERATOR_BODY_BYTES = 16 * 1024;

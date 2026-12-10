@@ -32,6 +32,7 @@ One process, one port (default 8787):
 |---|---|
 | `/v1/...` | The sync API for the apps (below). |
 | `/admin/api/...` | The admin API, session cookie. |
+| `/operator/v1/...` | The operator interface for scripts and companion services, off unless `OPERATOR_TOKEN` is set (below). |
 | `/` | The admin web interface (static files built into the image), with a strict content security policy. |
 | `/health` | `{"ok": true}`, no auth. |
 
@@ -84,6 +85,7 @@ database.
 | `TRUST_PROXY` | `0` | `1` behind one reverse proxy: the client address, scheme and host come from the **last** entry of `X-Forwarded-For` / `-Proto` / `-Host` |
 | `REQUIRE_2FA` | `0` | `1` makes the admin's second factor mandatory |
 | `SETUP_CODE` | random | Fixed first-run setup code; ignored once an admin exists |
+| `OPERATOR_TOKEN` | unset | Turns the operator interface on; 32 to 256 visible ASCII characters (anything else stops the server at start) |
 
 The server watches two booleans, never an address, header value or path, whether `TRUST_PROXY` is
 on or off: `X-Forwarded-For` / `Forwarded` seen while it is off (`forwarded_untrusted`: every client
@@ -92,7 +94,7 @@ client that reaches the port itself chooses its own key). With `TRUST_PROXY=1` a
 only `Forwarded` counts as proxied, although the rate-limit key itself is taken from
 `X-Forwarded-For` only. Each observation is logged once (with `TRUST_PROXY=1` the server also logs
 one line at start, `TRUST_PROXY is on: only your reverse proxy may reach this port`) and reported
-as `proxyWarning` in the admin overview. A warning stays until the server is restarted (the watch never clears it), so after fixing the port binding or `TRUST_PROXY` restart the server. "Forwarded headers seen" is a hint, not proof: any client can send the header while `TRUST_PROXY` is off. `/health` is not looked at; the image's health check uses it.
+as `proxyWarning` in the admin overview. A warning stays until the server is restarted (the watch never clears it), so after fixing the port binding or `TRUST_PROXY` restart the server. "Forwarded headers seen" is a hint, not proof: any client can send the header while `TRUST_PROXY` is off. `/health` and `/operator/v1` are not looked at: the image's health check and operator callers reach the port directly.
 
 `TRUST_PROXY` and `REQUIRE_2FA` accept `1`, `0`, `true`, `false` in any case; any other non-empty
 value stops the server at start with a one-line message, because guessing what "yes" means could
@@ -287,6 +289,30 @@ or more is refused with an error instead of writing a corrupt header. The archiv
 numbers and the second-factor secret in clear: keep it private. Restore is manual: stop the
 server, replace the contents of `DATA_DIR`, start. Restoring an older archive makes every device
 report that the sync server went back.
+
+## Operator interface
+
+For scripts and companion services that manage people. Off unless `OPERATOR_TOKEN` is set; then
+every path under `/operator/v1` needs `Authorization: Bearer <OPERATOR_TOKEN>`, compared in
+constant time (SHA-256 of both sides) and never logged. Without the variable those paths answer
+`404 not_found`. It is meant for the same machine or a private network: a reverse proxy must not
+forward it. Bodies are JSON, at most 16 KiB; errors are `{"error": "<code>"}`. Unlike the admin
+API, answers carry the account number where the caller needs it.
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/operator/v1/people` | `{name}` → `201 {"id", "account", "connectionCode"}`. `400 invalid_name`; `400 invalid_request` for a body that is not an object; `409 address_not_set` until an address is saved or `PUBLIC_URL` is set |
+| `GET` | `/operator/v1/people/by-account` | Header `Moony-Account: <16 digits>` (the account number is a credential and never goes into the address) → the person view `{"id", "name", "state", "access": {"validUntil", "quotaBytes", "maxProfiles"}, "profiles", "usage": {"usedBytes", "attachmentBytes", "dataBytes"}, "lastActivity", "createdAt"}`. `400 missing_account` when the header is absent or malformed; `404 account_not_found` for an unknown account |
+| `PUT` | `/operator/v1/people/:id/access` | `{"validUntil", "quotaBytes", "maxProfiles"}`, all three keys, each a value or `null` → the person view. `400 invalid_request` for missing or extra keys; `400 invalid_access` for a value out of range (`validUntil` 0 to 253402300799, `quotaBytes` 0 to 2^50, `maxProfiles` 1 to 100); `404 person_not_found` |
+| `DELETE` | `/operator/v1/people/:id` | `204`, as *Deleting a person*; `404 person_not_found` |
+| `GET` | `/operator/v1/stats` | `{"people", "profiles", "bytesUsed", "bytesFree", "lastActivity", "version"}`, the admin overview's figures |
+
+`bytesUsed` in the stats counts every stored file of every profile, as the admin overview does,
+while a person's `usage` counts the newest snapshot of each profile only, so the two do not add up.
+
+Limits: 600 calls a minute per client key (every call, before the token), and 10 failed calls
+(missing or wrong token) a minute per client key; past that only failures answer
+`429 rate_limited`, the right token is never refused by it.
 
 ## HTTP API
 
@@ -513,6 +539,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Open pairing slots per client key | 8 MiB, then `503 busy` |
 | Admin session | 12 hours without use |
 | Admin request body | 16 KiB |
+| Operator interface | 600 calls a minute per client key; 10 failed calls a minute per client key, then 429 for failures only; body 16 KiB |
 
 ## What the server knows
 

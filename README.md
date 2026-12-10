@@ -130,7 +130,7 @@ What `TRUST_PROXY=1` does:
   logged about the client): forwarding headers arriving while `TRUST_PROXY` is off, and a request
   without them while it is on. The server also logs each warning once. With `TRUST_PROXY` on, a
   monitor or `curl` that reaches the published port directly raises the second warning; only
-  `/health` is exempt. A warning stays until the server is restarted (it never clears by
+  `/health` and `/operator/v1` are exempt. A warning stays until the server is restarted (it never clears by
   itself), so after you have fixed the port binding or the setting, restart the server and the
   banner goes away. The first warning is a hint, not proof: any client can send a forwarding
   header while `TRUST_PROXY` is off.
@@ -217,6 +217,21 @@ the server, not against losing devices; the Recovery Kit is still what you need 
 You can also copy the whole `./data` folder while the container is stopped. There is no automatic
 backup schedule.
 
+## Operator interface (for scripts)
+
+Off unless you set `OPERATOR_TOKEN` (32 to 256 visible characters, for example the output of
+`openssl rand -base64 33`). Every call needs `Authorization: Bearer <token>`. It can add a person
+(it answers the account number and the connection code), read a person's limits and usage by
+account number (sent in the `Moony-Account` header, never in the address), set the limits,
+delete a person, and read the server's counts. The routes are in
+[`DESIGN.md`](DESIGN.md), *Operator interface*.
+
+**Keep it off the public proxy.** Forward only `/v1` and `/health` from the internet and call
+`/operator/v1` from the same machine or a private network. The token can do everything about
+people that the admin can, so treat it like the admin password. It is never written to the log.
+Ten wrong tokens a minute from one address make further wrong tokens answer `429`; the right
+token keeps working.
+
 ## Update
 
 You build the image yourself, so an update is: read [CHANGELOG.md](CHANGELOG.md), take a
@@ -297,6 +312,7 @@ All optional. Everything else is set on the admin page and stored in the databas
 | `TRUST_PROXY` | `0` | `1` behind one reverse proxy, see above. Accepts `1`, `0`, `true`, `false` in any case; anything else stops the server at start. |
 | `REQUIRE_2FA` | `0` | `1` makes the admin's second factor mandatory: enrolment is forced after login and cannot be turned off. Same accepted values. |
 | `SETUP_CODE` | random at every start | A fixed setup code for automated installs. Ignored once an admin exists. |
+| `OPERATOR_TOKEN` | unset | Turns on the operator interface for scripts (see below). 32 to 256 visible characters; anything else stops the server at start. |
 
 ## What it stores
 
