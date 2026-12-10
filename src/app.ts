@@ -8,7 +8,7 @@ import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { createBodyBudget, errorResponse, json, type BodyBudget } from "./http.js";
 import { diskFreeBytes, type FreeBytes } from "./disk.js";
-import { MAX_INFLIGHT_BODY_BYTES } from "./limits.js";
+import { FREE_SPACE_FLOOR_BYTES, MAX_INFLIGHT_BODY_BYTES } from "./limits.js";
 import { createMailboxes, type Mailboxes } from "./mailboxes.js";
 import { operatorRoutes } from "./operator-api.js";
 import { createProxyWatch } from "./proxy-watch.js";
@@ -95,7 +95,19 @@ export function createApp(given: Deps): {
     proxyWatch.see(c.req.raw);
     await next();
   });
-  app.get("/health", () => json({ ok: true }));
+  // For container health checks and outside monitors: is the database answering, and is the data
+  // volume above the free-space floor? An unknown free space counts as fine.
+  app.get("/health", async () => {
+    const failed: string[] = [];
+    try {
+      deps.db.prepare("SELECT 1").get();
+    } catch {
+      failed.push("database");
+    }
+    const free = await deps.freeBytes();
+    if (free !== null && free < FREE_SPACE_FLOOR_BYTES) failed.push("space");
+    return failed.length === 0 ? json({ ok: true }) : json({ ok: false, failed }, 503);
+  });
   const limiters = createLimiters(deps.clock);
   const budget = createBodyBudget(MAX_INFLIGHT_BODY_BYTES);
   app.get("/v1/server", (c) => {

@@ -34,7 +34,7 @@ One process, one port (default 8787):
 | `/admin/api/...` | The admin API, session cookie. |
 | `/operator/v1/...` | The operator interface for scripts and companion services, off unless `OPERATOR_TOKEN` is set (below). |
 | `/` | The admin web interface (static files built into the image), with a strict content security policy. |
-| `/health` | `{"ok": true}`, no auth. |
+| `/health` | No auth. `200 {"ok": true}` when the database answers and the data volume has at least the 1 GiB floor free (an unknown free space counts as fine); else `503 {"ok": false, "failed": [...]}` naming `"database"` and/or `"space"`. |
 
 ### Storage layout
 

@@ -41,7 +41,8 @@ docker compose logs moony-sync         # shows the one-time setup code
 
 `compose.yml` builds the image as `moony-sync:local`, publishes port 8787 and keeps all state in
 `./data`. The container restarts by itself (`restart: unless-stopped`) and has a health check on
-`GET /health`.
+`GET /health`, which answers `503` when the database does not answer or less than 1 GiB is free
+on the data volume. An outside monitor can watch the same address.
 
 The `chown` matters with a bind mount: Docker creates a missing `./data` as root, and the server
 could not write to it. `-m 700` keeps other users of the machine out of the folder; the server
