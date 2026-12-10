@@ -13,7 +13,7 @@ export interface Removal {
   housekeep(): void;
 }
 
-export function createRemoval(db: Db, people: People, vaults: Vaults): Removal {
+export function createRemoval(db: Db, people: People, vaults: Vaults, log: (line: string) => void): Removal {
   const drop = db.transaction((id: string): string[] | null => {
     const p = people.get(id);
     if (!p) return null;
@@ -31,7 +31,14 @@ export function createRemoval(db: Db, people: People, vaults: Vaults): Removal {
   return {
     removePerson,
     housekeep() {
-      for (const id of people.retentionDue()) removePerson(id);
+      // One person's failure must not stop the others; the line carries no identifier.
+      for (const id of people.retentionDue()) {
+        try {
+          removePerson(id);
+        } catch {
+          log("housekeeping: retention failed");
+        }
+      }
     },
   };
 }

@@ -86,7 +86,7 @@ export function createApp(given: Deps): {
     blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles, usage),
     kits: createKits(deps.db, deps.clock, people, vaults),
     usage,
-    removal: createRemoval(deps.db, people, vaults),
+    removal: createRemoval(deps.db, people, vaults, deps.log),
   };
   const app = new Hono<{ Bindings: AppBindings }>();
 

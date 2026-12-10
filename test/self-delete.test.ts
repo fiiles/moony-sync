@@ -67,6 +67,20 @@ describe("deleting one's own account", () => {
     expect((await del(t, p.account, a.token)).status).toBe(204);
   });
 
+  it("a person with two profiles and a missing or wrong token is 401, not 409", async () => {
+    const t = testApp();
+    setSelfDeleteAllowed(t.db, true);
+    const p = addPerson(t);
+    await newVault(t, p.account);
+    await newVault(t, p.account);
+    for (const token of [undefined, newToken()]) {
+      const r = await del(t, p.account, token);
+      expect([r.status, await r.json()]).toEqual([401, { error: "unauthorized" }]);
+    }
+    expect(t.stores.vaults.listByAccount(p.account)).toHaveLength(2);
+    expect(t.stores.people.get(p.id)).not.toBeNull();
+  });
+
   it("an unknown account is 404 account_not_found; the setting can be turned off again", async () => {
     const t = testApp();
     setSelfDeleteAllowed(t.db, true);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { startHousekeeping } from "../src/housekeeping.js";
+import { createRemoval } from "../src/removal.js";
 import { DAY } from "../src/limits.js";
 import { retentionDays, setRetentionDays } from "../src/server-settings.js";
 import { addPerson, auth, b64, blobFiles, newBlobId, newToken, newVault, pull, snapshotFiles, testApp, uploadBlob, uploadSnapshot, type TestApp } from "./helpers.js";
@@ -115,5 +116,29 @@ describe("after access ends", () => {
 
   it("removePerson is false for an unknown person", () => {
     expect(testApp().stores.removal.removePerson("nope")).toBe(false);
+  });
+});
+
+describe("the retention pass", () => {
+  it("goes on with the next person when one removal throws, and logs one line without an identifier", () => {
+    const t = testApp();
+    setRetentionDays(t.db, 30);
+    const first = addPerson(t, "First");
+    const second = addPerson(t, "Second");
+    for (const p of [first, second]) t.stores.people.setAccess(p.id, { ...NONE, validUntil: t.clock.now + 1 });
+    t.clock.now += 31 * DAY;
+    const due = t.stores.people.retentionDue();
+    expect(due).toHaveLength(2);
+    const lines: string[] = [];
+    let calls = 0;
+    const vaults = Object.create(t.stores.vaults) as typeof t.stores.vaults;
+    vaults.dropAccount = (account: string) => {
+      if (++calls === 1) throw new Error("disk trouble");
+      return t.stores.vaults.dropAccount(account);
+    };
+    createRemoval(t.db, t.stores.people, vaults, (l) => lines.push(l)).housekeep();
+    expect(calls).toBe(2);
+    expect(t.stores.people.retentionDue()).toEqual([due[0]]);
+    expect(lines).toEqual(["housekeeping: retention failed"]);
   });
 });
