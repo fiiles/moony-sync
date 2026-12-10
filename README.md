@@ -90,7 +90,7 @@ Every person who syncs through your server is added by you.
    pairing.
 
 The connection code is a **credential**: whoever has it can use that person's account on this
-server (create up to 5 profiles, fill their space). It cannot read any existing profile, and
+server (create profiles, up to 5 or the limit set for that person, and fill their space). It cannot read any existing profile, and
 nothing can be decrypted with it. Send it only to that person. Show it again later with
 People, the person, **Connection code**; that asks for your password first.
 
@@ -101,8 +101,8 @@ data were deleted), and delete a single profile from the person's detail page.
 
 Each profile may store 10 GiB of documents and photos by default. Settings, **Space for documents
 and photos**, changes the limit for the whole server; a lower limit keeps the files already stored
-and makes new ones wait until there is room. Moony shows each device how much its person stores on the
-server and the limit that applies.
+and makes new ones wait until there is room. The server reports to the apps how much the person stores and which limit
+applies (feature `usage`).
 
 **Limits per person.** On a person's page, **Edit access** sets three limits, each optional:
 *Valid until* (after that day, counted in UTC, the person's devices can only read, as after a
@@ -121,7 +121,7 @@ its daily run. This includes people whose access ended longer ago than N days: t
 run deletes their data, and deleted data cannot be restored; the page asks you to confirm a
 number before saving it. A blocked person is never deleted this way; blocking keeps its own rule.
 
-Settings, **People may delete their own account** (off by default). When on, the Moony app can
+Settings, **People may delete their own account** (off by default). When on, an app that supports it can
 delete a person's account and their data on this server from one of their devices, with the
 token of that profile; a person with more than one profile deletes the others first. The account
 number or the connection code alone never deletes anything. While it is on, `GET /v1/server`
@@ -129,7 +129,7 @@ lists the feature `self-delete`.
 
 ## https behind a reverse proxy
 
-Moony accepts plain `http://` for your own server but warns about it (see below). For anything
+Moony accepts plain `http://` for your own server but warns about it (see [Operator interface](#operator-interface-for-scripts)). For anything
 that leaves your home network, or for the comfort of a padlock, put a reverse proxy with https in
 front. Set **`TRUST_PROXY=1`** in the container's environment when you do:
 
@@ -165,6 +165,7 @@ Caddy gets and renews the certificate on its own. With Caddy on the same machine
 
 ```
 sync.example.com {
+	respond /operator/* 404
 	reverse_proxy 127.0.0.1:8787
 }
 ```
@@ -193,6 +194,9 @@ client_max_body_size 128m;
 proxy_read_timeout 900s;
 proxy_send_timeout 900s;
 ```
+
+Do not forward the operator interface: add a custom location `/operator` (Advanced, Custom
+Locations) with `return 404;` in its advanced field.
 
 The same applies to any nginx you configure by hand.
 
@@ -250,9 +254,11 @@ account number (sent in the `Moony-Account` header, never in the address), set t
 delete a person, and read the server's counts. The routes are in
 [`DESIGN.md`](DESIGN.md), *Operator interface*.
 
-**Keep it off the public proxy.** Forward only `/v1` and `/health` from the internet and call
-`/operator/v1` from the same machine or a private network. The token can do everything about
-people that the admin can, so treat it like the admin password. It is never written to the log.
+**Keep it off the public proxy.** Do not forward `/operator/v1` (see the proxy examples above) and
+call it from the same machine or a private network. As a second guard, any request under
+`/operator` that carries an `X-Forwarded-For` or `Forwarded` header answers `404 not_found`
+before the token is looked at, and is not counted against the failure limit. The token can add,
+change and delete people, so treat it like the admin password. It is never written to the log.
 Ten wrong tokens a minute from one address make further wrong tokens answer `429`; the right
 token is never refused by that failure limit (the overall limit of 600 calls a minute counts every call).
 

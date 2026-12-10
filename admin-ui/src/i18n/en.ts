@@ -278,7 +278,7 @@ export const en = {
   "retention.save": "Save days",
   "retention.saved": "Saved.",
   "selfDelete.title": "People may delete their own account",
-  "selfDelete.text": "When on, the Moony app can delete a person's account and their data on this server from their device, with the token of their only profile. When off, only you delete people.",
+  "selfDelete.text": "When on, an app that supports it can delete a person's account and their data on this server from their device, with the token of their only profile. When off, only you delete people.",
 } as const;
 
 export type Key = keyof typeof en;

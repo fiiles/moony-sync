@@ -279,5 +279,5 @@ export const cs: Record<Key, string> = {
   "retention.save": "Uložit dny",
   "retention.saved": "Uloženo.",
   "selfDelete.title": "Osoby smí smazat vlastní účet",
-  "selfDelete.text": "Když je zapnuto, aplikace Moony může ze zařízení osoby smazat její účet a data na tomto serveru, s tokenem jejího jediného profilu. Když je vypnuto, osoby mažete jen vy.",
+  "selfDelete.text": "Když je zapnuto, aplikace, která to umí, může ze zařízení osoby smazat její účet a data na tomto serveru, s tokenem jejího jediného profilu. Když je vypnuto, osoby mažete jen vy.",
 };
