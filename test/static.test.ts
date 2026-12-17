@@ -18,7 +18,7 @@ writeFileSync(join(uiDir, "theme.js"), "/* theme */");
 const dataDir = mkdtempSync(join(tmpdir(), "moony-sync-"));
 const db = openDb(dataDir);
 const app = createApp({
-  config: { port: 0, dataDir, publicUrl: null, trustProxy: false, require2fa: false, setupCode: "setup-code", version: "1.0.0" },
+  config: { port: 0, dataDir, publicUrl: null, trustProxy: false, require2fa: false, setupCode: "setup-code", operatorToken: null, version: "1.0.0" },
   db,
   clock: () => 1_800_000_000,
   log: () => undefined,

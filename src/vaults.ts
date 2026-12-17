@@ -21,7 +21,6 @@ import {
   OP_RETENTION_SECONDS,
   ORPHAN_SNAPSHOT_AGE_SECONDS,
   PREVIOUS_TOKEN_SECONDS,
-  READ_GRACE_SECONDS,
   SNAPSHOTS_KEPT,
 } from "./limits.js";
 import { kitRows, type KitInfo } from "./kits.js";
@@ -239,8 +238,9 @@ export function createVaults(
 
   function entitled(m: Meta, access: Access, now: number): boolean {
     if (access === "owner") return true;
-    const paidUntil = paidUntilOf(m);
-    return access === "write" ? paidUntil > now : paidUntil + READ_GRACE_SECONDS > now;
+    if (access === "write") return paidUntilOf(m) > now;
+    // Reads: until the person's data stop being readable (people.readableUntil).
+    return (people.readableUntil(m.account) ?? 0) > now;
   }
 
   /** Who a token hash belongs to: the current token, a token rotated away less than 30 days ago
@@ -329,7 +329,8 @@ export function createVaults(
       if (paidUntil === null) return fail(404, "account_not_found");
       if (paidUntil <= clock()) return fail(402, "payment_required");
       const owned = (q.countByAccount.get(account) as { n: number }).n;
-      if (owned >= MAX_VAULTS_PER_ACCOUNT) return fail(403, "vault_limit_reached");
+      const limit = people.byAccount(account)?.access.maxProfiles ?? MAX_VAULTS_PER_ACCOUNT;
+      if (owned >= limit) return fail(403, "vault_limit_reached");
       const now = clock();
       q.insertVault.run(vaultId, account, tokenHash, now, now - (now % 60));
       return { ok: true, created: true };

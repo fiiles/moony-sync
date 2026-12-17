@@ -32,8 +32,9 @@ One process, one port (default 8787):
 |---|---|
 | `/v1/...` | The sync API for the apps (below). |
 | `/admin/api/...` | The admin API, session cookie. |
+| `/operator/v1/...` | The operator interface for scripts and companion services, off unless `OPERATOR_TOKEN` is set (below). |
 | `/` | The admin web interface (static files built into the image), with a strict content security policy. |
-| `/health` | `{"ok": true}`, no auth. |
+| `/health` | No auth. `200 {"ok": true}` when the database answers and the data volume has at least the 1 GiB floor free (an unknown free space counts as fine); else `503 {"ok": false, "failed": [...]}` naming `"database"` and/or `"space"`. |
 
 ### Storage layout
 
@@ -84,6 +85,7 @@ database.
 | `TRUST_PROXY` | `0` | `1` behind one reverse proxy: the client address, scheme and host come from the **last** entry of `X-Forwarded-For` / `-Proto` / `-Host` |
 | `REQUIRE_2FA` | `0` | `1` makes the admin's second factor mandatory |
 | `SETUP_CODE` | random | Fixed first-run setup code; ignored once an admin exists |
+| `OPERATOR_TOKEN` | unset | Turns the operator interface on; 32 to 256 visible ASCII characters (anything else stops the server at start) |
 
 The server watches two booleans, never an address, header value or path, whether `TRUST_PROXY` is
 on or off: `X-Forwarded-For` / `Forwarded` seen while it is off (`forwarded_untrusted`: every client
@@ -92,7 +94,7 @@ client that reaches the port itself chooses its own key). With `TRUST_PROXY=1` a
 only `Forwarded` counts as proxied, although the rate-limit key itself is taken from
 `X-Forwarded-For` only. Each observation is logged once (with `TRUST_PROXY=1` the server also logs
 one line at start, `TRUST_PROXY is on: only your reverse proxy may reach this port`) and reported
-as `proxyWarning` in the admin overview. A warning stays until the server is restarted (the watch never clears it), so after fixing the port binding or `TRUST_PROXY` restart the server. "Forwarded headers seen" is a hint, not proof: any client can send the header while `TRUST_PROXY` is off. `/health` is not looked at; the image's health check uses it.
+as `proxyWarning` in the admin overview. A warning stays until the server is restarted (the watch never clears it), so after fixing the port binding or `TRUST_PROXY` restart the server. "Forwarded headers seen" is a hint, not proof: any client can send the header while `TRUST_PROXY` is off. `/health` and `/operator/v1` are not looked at: the image's health check and operator callers reach the port directly.
 
 `TRUST_PROXY` and `REQUIRE_2FA` accept `1`, `0`, `true`, `false` in any case; any other non-empty
 value stops the server at start with a one-line message, because guessing what "yes" means could
@@ -126,7 +128,12 @@ Snapshot uploads may run up to 15 minutes (request timeout), headers must arrive
   **connection code** is the server address plus that number.
 - Apps cannot create accounts: `POST /v1/accounts` answers `403 registration_closed`. The admin
   creating the person is the admission.
-- A vault belongs to an account. An account may own up to 5 vaults (profiles).
+- A vault belongs to an account. An account may own up to 5 vaults (profiles), or the person's
+  own profile limit.
+- **Limits per person** (`access`), each optional, set in the admin or through the operator
+  interface: `validUntil` (unix seconds, when the person's access ends), `quotaBytes` (a limit on
+  everything the person stores, see *Blobs*) and `maxProfiles` (1–100, replaces the 5; lowering it
+  keeps the profiles that exist). With none of them set a person behaves as in 1.0.0.
 - The server stores per vault the time of the last authorised request, rounded down to the minute.
   Device names and counts stay invisible to it.
 
@@ -152,19 +159,25 @@ bundle); everything else needs the current token. Then it is forgotten.
 entitled". Every rule below hangs on it, and it is the only place a different entitlement source
 would plug in.
 
-- `active` person → a far-future constant (year 9999, never expires).
-- `blocked` person → the time of the block (a repeated block keeps the first time). Unblocking
-  restores the constant. Unknown account → none (`404 account_not_found`).
+- `active` person → their `validUntil`, or a far-future constant (year 9999, never expires) when none is set.
+- `blocked` person → the time of the block, whatever `validUntil` says (a repeated block keeps the first time). Unblocking
+  restores the person's end of access (or the constant). Unknown account → none (`404 account_not_found`).
 - **Writes** (push ops, snapshots, creating a vault) need `paidUntil > now` and the current token:
   `402 payment_required` otherwise.
-- **Reads** (pull ops, fetch snapshot, rekey bundles, vault info) are allowed until 30 days after
-  `paidUntil`, so a blocked person's device can still be restored. Pull and snapshot (and the blob
+- **Reads** (pull ops, fetch snapshot, rekey bundles, vault info, the Kit) are allowed until
+  `people.readableUntil(account)`: 30 days after `paidUntil`, so a blocked person's device can
+  still be restored, or the retention days after `validUntil` (below). Pull and snapshot (and the blob
   reads) need the current token; a previous token reads only the vault info and the rekey bundles.
 - **Token rotation and vault deletion** need the current token only, no entitlement. A previous
   (read-only) token can do neither.
-- **Blocking never deletes.** There is no retention deletion by age: data goes when the admin
+- **Blocking never deletes.** A block is never a reason to delete: data goes when the admin
   deletes the person or a profile, or the app deletes its vault. After the 30 days, reads of a
   blocked person answer as for any lapsed account until the person is unblocked.
+- **Retention.** The server setting *retention days* (`retention_days`, 1–3650, none by default)
+  applies to an active person whose `validUntil` has passed: reads stay allowed that many days
+  after `validUntil`, then the daily pass removes the person as in *Deleting a person*. From that
+  moment reads answer `402` at request time too. Without the setting nothing is deleted by age, as
+  in 1.0.0. A blocked person keeps the rule above (30 days of reads, never deleted).
 - **Deleting a person** removes the person, all their vault rows and then their snapshot and blob files, in
   one step from the callers' point of view: from the commit on, vault calls answer
   `404 vault_not_found` (the app shows "the synced data were deleted") and the connection code
@@ -228,13 +241,16 @@ numbers never appear in answers, except inside a connection code.
 | `GET` | `/admin/api/overview` | `{address, addressSuggestion, people, profiles, bytesUsed, bytesFree, lastActivity, version, insecure, proxyWarning}`; `proxyWarning` is `"forwarded_untrusted"`, `"direct_client"` or `null` |
 | `GET` | `/admin/api/people` | `[{id, name, state, profiles, bytes, lastActivity, createdAt}]` |
 | `POST` | `/admin/api/people` | `{name}` → `201 {person, connectionCode}`. `400 invalid_name`; `409 address_not_set` until an address is saved or `PUBLIC_URL` is set |
-| `GET` | `/admin/api/people/:id` | The person plus `vaults: [{id, shortId, bytes, files, lastActivity, kitSince, kitLastRead}]`; `bytes` counts ops, snapshots and blobs, `files` is the number of blob records; `kitSince` is when the profile's Recovery Kit was created (its token set) and `kitLastRead` the minute of its last use, each `null` when there is none. Never the Kit's token or envelope. |
+| `GET` | `/admin/api/people/:id` | The person plus `vaults: [{id, shortId, bytes, files, lastActivity, kitSince, kitLastRead}]`; `bytes` counts ops, snapshots and blobs, `files` is the number of blob records; `kitSince` is when the profile's Recovery Kit was created (its token set) and `kitLastRead` the minute of its last use, each `null` when there is none. Never the Kit's token or envelope. It also carries `access`: `{"validUntil", "quotaBytes", "maxProfiles"}`. |
+| `PUT` | `/admin/api/people/:id/access` | `{"validUntil", "quotaBytes", "maxProfiles"}`, all three keys, each a value or `null` → the same body as `GET /admin/api/people/:id`. `400 invalid_request` for missing or extra keys, `400 invalid_access` for a value out of range, `404 person_not_found` |
 | `PATCH` | `/admin/api/people/:id` | Exactly one of `{name}` (`400 invalid_name`, also for a non-string) or `{state: "active" \| "blocked"}` |
 | `POST` | `/admin/api/people/:id/connection-code` | `{password}` → `{connectionCode}`; the same password check and attempt limit as login |
 | `DELETE` | `/admin/api/people/:id` | `204`; removes the person, their vaults and their snapshot and blob files |
 | `DELETE` | `/admin/api/people/:id/vaults/:vaultId` | `204`; removes one profile of that person |
 | `GET` | `/admin/api/settings` | `{publicUrl, blobQuotaBytes}` (the saved address or `null`; the per-vault blob quota, default 10 GiB) |
 | `PUT` | `/admin/api/settings` | Exactly one key. `{publicUrl: string \| null}` → `{publicUrl}`, the normalised value; `400 invalid_address`. `{blobQuotaBytes: integer}` (0 to 2^50) → `{blobQuotaBytes}`; `400 invalid_quota`. No key, both or another key: `400 invalid_request` |
+| `GET` | `/admin/api/settings/people` | `{"retentionDays": number \| null, "selfDelete": bool}`: the retention days after the end of access (none = keep) and whether people may delete their own account |
+| `PUT` | `/admin/api/settings/people` | Exactly one key. `{retentionDays: 1–3650 \| null}` → `{retentionDays}`; `400 invalid_retention`. `{selfDelete: bool}` → `{selfDelete}`. Anything else `400 invalid_request` |
 | `GET` | `/admin/api/backup/size` | `{estimatedBytes}`: what the archive will roughly weigh (an estimate, the database copy differs from the files) |
 | `GET` | `/admin/api/backup` | `application/x-tar`, `moony-sync-backup-<YYYYMMDD-HHmm>.tar` (UTC) |
 
@@ -257,9 +273,9 @@ moony-sync1:<16-digit account>:<base64url, no padding, of the UTF-8 normalised s
 The address: `http` or `https`, a host, no user, password, query, fragment or path (a trailing `/`
 is dropped), lowercase host, default port dropped, no backslash anywhere, at most 256 characters.
 A decoder accepts only the canonical encoding. The code is shown as text and as a QR code. It is
-a credential: it lets whoever holds it create up to 5 profiles and fill the person's space; it
+a credential: it lets whoever holds it create profiles (up to 5, or the person's `maxProfiles`) and fill the person's space; it
 cannot read an existing profile (vault calls need the vault token) and cannot decrypt anything. It
-is not single-use. Revocation is blocking or deleting the person.
+is not single-use. Revocation is blocking, ending access (`validUntil`) or deleting the person.
 
 ### Backup
 
@@ -277,6 +293,31 @@ numbers and the second-factor secret in clear: keep it private. Restore is manua
 server, replace the contents of `DATA_DIR`, start. Restoring an older archive makes every device
 report that the sync server went back.
 
+## Operator interface
+
+For scripts and companion services that manage people. Off unless `OPERATOR_TOKEN` is set; then
+every path under `/operator/v1` needs `Authorization: Bearer <OPERATOR_TOKEN>`, compared in
+constant time (SHA-256 of both sides) and never logged. Without the variable those paths answer
+`404 not_found`. It is meant for the same machine or a private network: a reverse proxy must not
+forward it; a request under `/operator` that carries an `X-Forwarded-For` or `Forwarded` header answers `404 not_found` before the token is looked at and is not counted against the failure limit. Bodies are JSON, at most 16 KiB; errors are `{"error": "<code>"}`. Unlike the admin
+API, answers carry the account number where the caller needs it.
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/operator/v1/people` | `{name}` → `201 {"id", "account", "connectionCode"}`. `400 invalid_name`; `400 invalid_request` for a body that is not an object; `409 address_not_set` until an address is saved or `PUBLIC_URL` is set |
+| `GET` | `/operator/v1/people/by-account` | Header `Moony-Account: <16 digits>` (the account number is a credential and never goes into the address) → the person view `{"id", "name", "state", "access": {"validUntil", "quotaBytes", "maxProfiles"}, "profiles", "usage": {"usedBytes", "attachmentBytes", "dataBytes"}, "lastActivity", "createdAt"}`. `400 missing_account` when the header is absent or malformed; `404 account_not_found` for an unknown account |
+| `PUT` | `/operator/v1/people/:id/access` | `{"validUntil", "quotaBytes", "maxProfiles"}`, all three keys, each a value or `null` → the person view. `400 invalid_request` for missing or extra keys; `400 invalid_access` for a value out of range (`validUntil` 0 to 253402300799, `quotaBytes` 0 to 2^50, `maxProfiles` 1 to 100); `404 person_not_found` |
+| `DELETE` | `/operator/v1/people/:id` | `204`, as *Deleting a person*; `404 person_not_found` |
+| `GET` | `/operator/v1/stats` | `{"people", "profiles", "bytesUsed", "bytesFree", "lastActivity", "version"}`, the admin overview's figures |
+
+`bytesUsed` in the stats counts every stored file of every profile, as the admin overview does,
+while a person's `usage` counts the newest snapshot of each profile only, so the two do not add up.
+
+Limits: 600 calls a minute per client key (every call, before the token), and 10 failed calls
+(missing or wrong token) a minute per client key; past that only failures answer
+`429 rate_limited`; the right token is never refused by the failure limit (the overall limit counts
+every call).
+
 ## HTTP API
 
 All bodies are JSON unless noted. Errors are `{"error": "<code>"}` with a matching status.
@@ -287,11 +328,11 @@ Headers: `Moony-Account: <account number>` for account calls and vault creation;
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/v1/server` | No auth. → `{"name": "moony-sync", "version": "<semver>", "protocol": 3, "mode": "self_hosted", "features": ["blobs", "kit"]}`. The app uses it to confirm an address is a Moony sync server. `features` lists the optional capabilities: `blobs` (the blob endpoints) and `kit` (the Recovery Kit endpoints and the `kit` of a rotation). Both are part of protocol 3 and every protocol-3 server lists both; the list exists so that a later protocol can add features. Rate-limited like account lookups. |
+| `GET` | `/v1/server` | No auth. → `{"name": "moony-sync", "version": "<semver>", "protocol": 3, "mode": "self_hosted", "features": ["blobs", "kit", "usage"]}`. The app uses it to confirm an address is a Moony sync server. `features` lists the optional capabilities: `blobs` (the blob endpoints), `kit` (the Recovery Kit endpoints and the `kit` of a rotation) and, from 1.1.0, `usage` (the `usage` object of `GET /v1/accounts/me` and the attachment figures of vault info) and `self-delete`, listed after the fixed features only while the admin allows people to delete their own account (`DELETE /v1/accounts/me`). `blobs` and `kit` are part of protocol 3 and every protocol-3 server lists both; the list exists so that a later protocol can add features. Rate-limited like account lookups. |
 | `POST` | `/v1/accounts` | `403 registration_closed`. Rate-limited per client. |
-| `GET` | `/v1/accounts/me` | → `{"paidUntil": <unix s or null>, "active": bool, "vaults": n}`; `404 account_not_found`. `paidUntil` is the far-future constant for an active person, the time of the block for a blocked one. |
+| `GET` | `/v1/accounts/me` | → `{"paidUntil": <unix s or null>, "active": bool, "vaults": n, "usage": {"usedBytes", "attachmentBytes", "dataBytes", "quotaBytes"}}`; `404 account_not_found`. `usage` (feature `usage`) is summed over the person's profiles: `attachmentBytes` their blobs, `dataBytes` the op charge plus the newest snapshot of each profile, `usedBytes` both; `quotaBytes` is the person's storage limit or `null`. `paidUntil` is the person's `validUntil`, or the far-future constant without one; the time of the block for a blocked one. |
 | `POST` | `/v1/accounts/me/checkout` | `409 self_hosted`; `400 missing_account` without the header. |
-| `DELETE` | `/v1/accounts/me` | `403 managed_by_operator`: the admin owns the person record. |
+| `DELETE` | `/v1/accounts/me` | `403 managed_by_operator` (the admin owns the person record) unless the admin turned on *People may delete their own account* (setting `self_delete`, off by default; feature `self-delete`). When on: `Authorization: Bearer <current token>` of the person's only profile removes the person as in *Deleting a person* → `204`. `401 unauthorized` without the current token of one of the person's profiles, also for a person with no profile (the account number alone never deletes); `409 other_profiles_exist` when the person has more than one profile; `404 account_not_found`. |
 
 There are no webhooks; those paths answer `404 not_found`. The rate-limit key is the socket
 address, or the last `X-Forwarded-For` entry with `TRUST_PROXY=1`.
@@ -300,8 +341,8 @@ address, or the last `X-Forwarded-For` entry with `TRUST_PROXY=1`.
 
 | Method | Path | Notes |
 |---|---|---|
-| `PUT` | `/v1/vaults/:vaultId` | Create (idempotent for the same account + token). Needs `Moony-Account` + `Authorization`; the person must be entitled (`402 payment_required` when blocked), at most 5 vaults (`403 vault_limit_reached`). → `201` / `200`. `409 vault_exists` for another account or token, or for an ID that differs from an existing vault's only by letter case; `409 vault_deleting` while a deletion is unfinished (an ID differing only by case counts as the same). |
-| `GET` | `/v1/vaults/:vaultId` | Current or previous token. → `{"head", "floor", "snapshotSeq", "paidUntil", "bytes", "rotation", "kit"}`. `rotation` is the latest rotation number (0 = never rotated); a device that sees it rise fetches the rekey bundles. `kit` is `{"since", "lastRead"}` (when the current Kit token was set; the minute of its last successful read, or `null`) or `null` when the vault has no Recovery Kit. |
+| `PUT` | `/v1/vaults/:vaultId` | Create (idempotent for the same account + token). Needs `Moony-Account` + `Authorization`; the person must be entitled (`402 payment_required` when blocked), at most 5 vaults or the person's `maxProfiles` (`403 vault_limit_reached`). → `201` / `200`. `409 vault_exists` for another account or token, or for an ID that differs from an existing vault's only by letter case; `409 vault_deleting` while a deletion is unfinished (an ID differing only by case counts as the same). |
+| `GET` | `/v1/vaults/:vaultId` | Current or previous token. → `{"head", "floor", "snapshotSeq", "paidUntil", "bytes", "rotation", "kit", "attachmentBytes", "attachmentQuotaBytes"}`. `rotation` is the latest rotation number (0 = never rotated); a device that sees it rise fetches the rekey bundles. `kit` is `{"since", "lastRead"}` (when the current Kit token was set; the minute of its last successful read, or `null`) or `null` when the vault has no Recovery Kit. `attachmentBytes` is the sum of the vault's blobs, `attachmentQuotaBytes` the per-vault blob quota, or `null` for a person with a storage limit, which then governs (feature `usage`). |
 | `POST` | `/v1/vaults/:vaultId/ops` | Push. Body `{"ops": [{"id": "<op id>", "ct": "<base64>"}]}` → `{"head": n, "accepted": k}`. Duplicate op IDs are ignored (safe retries) while the op is still stored; after pruning the server no longer knows the ID, so clients must treat re-applying an op as harmless (per-column LWW already is). `413 quota_exceeded` past 256 MiB of op bytes, where each stored op is charged its ciphertext plus 128 bytes (the vault info `bytes` and the admin's space figures are this charge). |
 | `GET` | `/v1/vaults/:vaultId/ops?after=<seq>&limit=<n>` | Pull. Current token only (`403 token_read_only` for a previous one, judged before the floor); a blocked person's current token is served until 30 days after `paidUntil`. → `{"ops": [{"seq", "id", "ct"}], "head", "more"}`. `410 snapshot_required` when `after < floor`. |
 | `PUT` | `/v1/vaults/:vaultId/snapshot?seq=<S>` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 snapshot_too_large` over 100 MiB). `S` = the op seq the snapshot includes (`400 snapshot_ahead_of_head`, `409 snapshot_outdated`; `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress). The body streams to disk; a body that ends early is `400 incomplete_body`, one that delivers nothing for 30 seconds `408 body_timeout`. |
@@ -329,7 +370,7 @@ non-zero padding bits (`YR==`) is accepted and comes back canonical (`YQ==`), th
 | Method | Path | Notes |
 |---|---|---|
 | `PUT` | `/v1/vaults/:vaultId/kit` | Sets the Kit up. The **current** vault token authorises (`401 unauthorized`, `403 token_read_only` for a previous one, `404 vault_not_found`); no entitlement needed. Judged before the body is read. Body `{"token": "<43-char Kit token>", "envelope": "<base64>"}`, at most 384 KiB. No Kit yet → `201 {"created": true}`; the same Kit token again → the envelope is replaced, `200 {"created": false}` (a retried setup). Another token while a Kit exists → `409 kit_exists` (a Kit is replaced only by a rotation). `400 invalid_kit_token` when the token is not 43 base64url characters, or is the current vault token, a previous vault token the server still remembers (any age), or a replaced Kit token; `400 invalid_kit` for a missing, empty or malformed envelope; `413 kit_too_large` over 256 KiB decoded. |
-| `GET` | `/v1/vaults/:vaultId/kit` | `Authorization: Bearer <Kit token>`, checked only against the vault's Kit. → `200 {"envelope": "<base64>", "since": <unix s>, "updatedAt": <unix s>}` and the minute of the read is recorded (`kit.lastRead` in vault info). It does not change the vault's last activity. A replaced Kit token (one of the newest 256) → `410 {"error": "kit_replaced", "replacedAt": <unix s>}`. Any other token, a vault token included, or a vault without a Kit → `401 unauthorized`; unknown vault → `404 vault_not_found`. Entitlement: the read rule (until 30 days after `paidUntil`, else `402 payment_required`, judged after the token). Limits, all `429 rate_limited`: a backstop of 120 calls a minute per client, counted before the token is looked at; 10 **failed** calls a minute per client (`401` including a missing or malformed bearer, and `404`); 30 **failed** calls an hour per vault (`401` only). Past a failure limit only further failures answer `429`: the right Kit token still reads. A `410` is never counted by the failure limits and never turned into `429`. |
+| `GET` | `/v1/vaults/:vaultId/kit` | `Authorization: Bearer <Kit token>`, checked only against the vault's Kit. → `200 {"envelope": "<base64>", "since": <unix s>, "updatedAt": <unix s>}` and the minute of the read is recorded (`kit.lastRead` in vault info). It does not change the vault's last activity. A replaced Kit token (one of the newest 256) → `410 {"error": "kit_replaced", "replacedAt": <unix s>}`. Any other token, a vault token included, or a vault without a Kit → `401 unauthorized`; unknown vault → `404 vault_not_found`. Entitlement: the read rule of *Entitlement seam* (`people.readableUntil`; else `402 payment_required`, judged after the token). Limits, all `429 rate_limited`: a backstop of 120 calls a minute per client, counted before the token is looked at; 10 **failed** calls a minute per client (`401` including a missing or malformed bearer, and `404`); 30 **failed** calls an hour per vault (`401` only). Past a failure limit only further failures answer `429`: the right Kit token still reads. A `410` is never counted by the failure limits and never turned into `429`. |
 
 The `kit` of a rotation (`POST /token`): the envelope replaces the stored one (`updatedAt` = now,
 `since` and `lastRead` unchanged). With `token` the Kit is **replaced**: the old Kit token's hash moves
@@ -356,7 +397,7 @@ existing blob; an ID can be used again after its blob was deleted (a new upload 
 
 | Method | Path | Notes |
 |---|---|---|
-| `PUT` | `/v1/vaults/:vaultId/blobs/:blobId` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 blob_too_large` over 104,883,275 bytes, `413 quota_exceeded` when the vault's blobs plus this one would pass its quota, `429 too_many_uploads` when two uploads of the vault are already running). Needs the current token and an entitled person (`403 token_read_only`, `402 payment_required`). → `201 {"created": true}`; an ID that already exists → `200 {"created": false}` without reading the body (safe retries). `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress. The body streams to disk; a body that ends early is `400 incomplete_body`, a longer one `413 blob_too_large`. |
+| `PUT` | `/v1/vaults/:vaultId/blobs/:blobId` | Raw `application/octet-stream` body with `Content-Length` (`411 length_required`, `413 blob_too_large` over 104,883,275 bytes, `413 quota_exceeded` when the vault's blobs plus this one would pass its quota, or, for a person with a storage limit, when everything the person stores (`usage.usedBytes`) plus this one would pass that limit (ops and snapshots are never refused by it), `429 too_many_uploads` when two uploads of the vault are already running). Needs the current token and an entitled person (`403 token_read_only`, `402 payment_required`). → `201 {"created": true}`; an ID that already exists → `200 {"created": false}` without reading the body (safe retries). `507 server_full` when the data volume would have less than 1 GiB free after it, counting the uploads still in progress. The body streams to disk; a body that ends early is `400 incomplete_body`, a longer one `413 blob_too_large`. |
 | `HEAD` | `/v1/vaults/:vaultId/blobs/:blobId` | Current token only (`403 token_read_only` for a previous one); a blocked person's current token is served until 30 days after `paidUntil`. `200` with `Content-Length` and `Moony-Blob-Size` and no body; `404 blob_not_found`. |
 | `GET` | `/v1/vaults/:vaultId/blobs/:blobId` | The same access as `HEAD` (current token only; a blocked person's current token is served until 30 days after `paidUntil`). Raw bytes, `Content-Length`, `Moony-Blob-Size`; `404 blob_not_found` (also for a record whose file is gone). |
 | `GET` | `/v1/vaults/:vaultId/blobs` | The same access as `HEAD` (current token only; a blocked person's current token is served until 30 days after `paidUntil`). Query `after` (a blob ID, exclusive; `400 invalid_blob_id` when malformed) and `limit` (default 500, at most 1000; `400 invalid_limit` below 1). → `{"blobs": [{"id", "size", "createdAt"}], "more": bool, "now": <unix seconds>}` in ID order; `more` says another page follows. `now` is the server's clock, so a device can measure a blob's age (`now - createdAt`) on the same clock that stamped `createdAt`. |
@@ -456,6 +497,8 @@ work; every time rule is also enforced at request time.
   and are over an hour old (an upload whose request died between the file write and the record),
   does the same for blob files without a record, and drops blob records whose file is gone (so the
   devices upload that blob again).
+- **Retention** (only with retention days set): removes the people whose data are no longer kept,
+  first in every run.
 - **Mailboxes:** burns open mailboxes past their 10 minutes (deleting the slots) and drops
   tombstones older than 24 hours. This part also runs on its own every 60 seconds.
 - **Sweep:** finishes pending deletions, and removes snapshot directories of vaults that have no
@@ -480,7 +523,7 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Op bytes stored per vault | 256 MiB, each op charged ciphertext + 128 bytes |
 | Snapshot | 100 MiB, 2 kept per vault |
 | Blob | 104,883,275 bytes (100 MiB of content sealed by the app) |
-| Blob bytes per vault | 10 GiB by default, one setting for the whole server (admin Settings) |
+| Blob bytes per vault | 10 GiB by default, one setting for the whole server (admin Settings); for a person with a storage limit (`quotaBytes`, 0 to 2^50 bytes) that limit on everything they store applies instead |
 | Blob uploads per vault at once | 2, then `429 too_many_uploads` |
 | Free space kept on the data volume | 1 GiB; uploads that would go below it answer `507 server_full`. The declared lengths of blob and snapshot uploads still in progress are counted as used until each ends |
 | Rekey bundle | 256 KiB decoded, 32 kept per vault |
@@ -491,7 +534,8 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Rotation body / Kit setup body | 768 KiB / 384 KiB |
 | Previous token (read-only) and rekey bundle | 30 days after the rotation |
 | Read grace after a block | 30 days |
-| Vaults per account | 5 |
+| Reads after `validUntil`, then deletion | 30 days of reads and nothing deleted; with retention days N (1–3650), N days, then the person is deleted |
+| Vaults per account | 5, or the person's `maxProfiles` (1–100) |
 | Pairing slot | 1 byte – 64 KiB, write-once, read-once |
 | Pairing mailbox lifetime | 10 minutes (ID burnt 24 h more); contents swept within a minute after |
 | Bytes in open pairing slots, all mailboxes | 64 MiB, then `503 busy` |
@@ -499,11 +543,12 @@ it. An upload that finishes after the vault is gone is refused and its file remo
 | Open pairing slots per client key | 8 MiB, then `503 busy` |
 | Admin session | 12 hours without use |
 | Admin request body | 16 KiB |
+| Operator interface | 600 calls a minute per client key; 10 failed calls a minute per client key, then 429 for failures only; body 16 KiB |
 
 ## What the server knows
 
 - **People:** the name the admin typed (free text, shown only in the admin), the state, the
-  creation time, the time of a block, and the 16-digit account number in clear.
+  creation time, the time of a block, the limits per person, and the 16-digit account number in clear.
 - **Per vault:** the account it belongs to, the SHA-256 of the current token and of tokens rotated
   away in the last 30 days (with when), rekey bundles (opaque ciphertext) with their rotation
   number, head and time, op sizes, op IDs, the time each op arrived, snapshot sizes and times,

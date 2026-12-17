@@ -8,14 +8,18 @@ import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { createBodyBudget, errorResponse, json, type BodyBudget } from "./http.js";
 import { diskFreeBytes, type FreeBytes } from "./disk.js";
-import { MAX_INFLIGHT_BODY_BYTES } from "./limits.js";
+import { FREE_SPACE_FLOOR_BYTES, MAX_INFLIGHT_BODY_BYTES } from "./limits.js";
 import { createMailboxes, type Mailboxes } from "./mailboxes.js";
+import { operatorRoutes } from "./operator-api.js";
 import { createProxyWatch } from "./proxy-watch.js";
 import { createPeople, type People } from "./people.js";
 import { clientKey, createLimiters } from "./ratelimit.js";
 import { createBlobFiles, type BlobFiles } from "./blob-files.js";
 import { createBlobs, type Blobs } from "./blobs.js";
 import { createKits, type Kits } from "./kits.js";
+import { selfDeleteAllowed } from "./server-settings.js";
+import { createRemoval, type Removal } from "./removal.js";
+import { createUsage, type Usage } from "./usage.js";
 import { createSnapshots, type Snapshots } from "./snapshots.js";
 import { createVaults, type Vaults } from "./vaults.js";
 import { syncRoutes } from "./sync-api.js";
@@ -23,7 +27,7 @@ import { createStaticHandler, DEFAULT_UI_DIR } from "./static.js";
 
 export const PROTOCOL = 3;
 /** Optional capabilities of this server; a server without the field has none. */
-export const FEATURES = ["blobs", "kit"] as const;
+export const FEATURES = ["blobs", "kit", "usage"] as const;
 
 /** Hono env: the peer socket address, for routes that rate-limit or log by client. */
 export interface AppBindings {
@@ -53,6 +57,8 @@ export interface Stores {
   blobFiles: BlobFiles;
   mailboxes: Mailboxes;
   kits: Kits;
+  usage: Usage;
+  removal: Removal;
 }
 
 export function createApp(given: Deps): {
@@ -70,14 +76,17 @@ export function createApp(given: Deps): {
   blobFiles.sweepTemp();
   sweepBackupTemp(deps.config.dataDir);
   const vaults = createVaults(deps.db, deps.clock, people, snapshots, blobFiles);
+  const usage = createUsage(deps.db);
   const stores: Stores = {
     people,
     snapshots,
     blobFiles,
     mailboxes: createMailboxes(deps.db, deps.clock),
     vaults,
-    blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles),
+    blobs: createBlobs(deps.db, deps.clock, vaults, blobFiles, usage),
     kits: createKits(deps.db, deps.clock, people, vaults),
+    usage,
+    removal: createRemoval(deps.db, people, vaults, deps.log),
   };
   const app = new Hono<{ Bindings: AppBindings }>();
 
@@ -86,7 +95,19 @@ export function createApp(given: Deps): {
     proxyWatch.see(c.req.raw);
     await next();
   });
-  app.get("/health", () => json({ ok: true }));
+  // For container health checks and outside monitors: is the database answering, and is the data
+  // volume above the free-space floor? An unknown free space counts as fine.
+  app.get("/health", async () => {
+    const failed: string[] = [];
+    try {
+      deps.db.prepare("SELECT 1").get();
+    } catch {
+      failed.push("database");
+    }
+    const free = await deps.freeBytes();
+    if (free !== null && free < FREE_SPACE_FLOOR_BYTES) failed.push("space");
+    return failed.length === 0 ? json({ ok: true }) : json({ ok: false, failed }, 503);
+  });
   const limiters = createLimiters(deps.clock);
   const budget = createBodyBudget(MAX_INFLIGHT_BODY_BYTES);
   app.get("/v1/server", (c) => {
@@ -97,7 +118,8 @@ export function createApp(given: Deps): {
       name: "moony-sync",
       version: deps.config.version,
       protocol: PROTOCOL,
-      features: FEATURES,
+      // The self-delete setting can change while the server runs, so it is read per request.
+      features: selfDeleteAllowed(deps.db) ? [...FEATURES, "self-delete"] : FEATURES,
       mode: "self_hosted",
     });
   });
@@ -108,6 +130,10 @@ export function createApp(given: Deps): {
   // the one secret allowed there; the server never logs anything else secret.
   if (auth.setupNeeded()) deps.log(`Setup code: ${auth.setupCode()}`);
   app.route("/admin/api", adminRoutes(deps, stores, auth, budget, proxyWatch));
+  // The operator interface exists only when its token is set; otherwise its paths are unknown.
+  if (deps.config.operatorToken !== null) {
+    app.route("/operator/v1", operatorRoutes(deps, stores, budget, deps.config.operatorToken));
+  }
 
   // The admin interface: files, and index.html for its own paths. API paths never get the page.
   const serveUi = createStaticHandler(deps.uiDir ?? DEFAULT_UI_DIR);

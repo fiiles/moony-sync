@@ -8,7 +8,7 @@ export interface ProxyWatch {
 
 /**
  * Keeps two booleans and nothing else: no address, header value, path or ID is stored or logged.
- * `/health` is not looked at; container health checks reach the server directly by design.
+ * `/health` and `/operator/...` are not looked at: health checks and operator callers reach the server directly by design.
  */
 export function createProxyWatch(trustProxy: boolean, log: (line: string) => void): ProxyWatch {
   let forwardedUntrusted = false;
@@ -16,7 +16,8 @@ export function createProxyWatch(trustProxy: boolean, log: (line: string) => voi
   if (trustProxy) log("TRUST_PROXY is on: only your reverse proxy may reach this port");
   return {
     see(req) {
-      if (new URL(req.url).pathname === "/health") return;
+      const path = new URL(req.url).pathname;
+      if (path === "/health" || path === "/operator" || path.startsWith("/operator/")) return;
       const forwarded = req.headers.has("x-forwarded-for") || req.headers.has("forwarded");
       if (!trustProxy && forwarded && !forwardedUntrusted) {
         forwardedUntrusted = true;

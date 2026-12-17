@@ -31,7 +31,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** Paths owned by the API; they never fall back to the page. */
-const API_PREFIXES = ["/v1", "/admin/api", "/health"];
+const API_PREFIXES = ["/v1", "/admin/api", "/health", "/operator"];
 const isApiPath = (path: string): boolean => API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
 async function fileBytes(path: string): Promise<Buffer | null> {

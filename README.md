@@ -33,7 +33,7 @@ once from the source of the latest release:
 ```bash
 git clone https://github.com/fiiles/moony-sync.git
 cd moony-sync
-git checkout v1.0.0                    # the latest release, see CHANGELOG.md
+git checkout v1.1.0                    # the latest release, see CHANGELOG.md
 mkdir -m 700 data && sudo chown 1000:1000 data   # the container runs as user "node" (uid 1000)
 docker compose up -d --build
 docker compose logs moony-sync         # shows the one-time setup code
@@ -41,7 +41,8 @@ docker compose logs moony-sync         # shows the one-time setup code
 
 `compose.yml` builds the image as `moony-sync:local`, publishes port 8787 and keeps all state in
 `./data`. The container restarts by itself (`restart: unless-stopped`) and has a health check on
-`GET /health`.
+`GET /health`, which answers `503` when the database does not answer or less than 1 GiB is free
+on the data volume. An outside monitor can watch the same address.
 
 The `chown` matters with a bind mount: Docker creates a missing `./data` as root, and the server
 could not write to it. `-m 700` keeps other users of the machine out of the folder; the server
@@ -89,7 +90,7 @@ Every person who syncs through your server is added by you.
    pairing.
 
 The connection code is a **credential**: whoever has it can use that person's account on this
-server (create up to 5 profiles, fill their space). It cannot read any existing profile, and
+server (create profiles, up to 5 or the limit set for that person, and fill their space). It cannot read any existing profile, and
 nothing can be decrypted with it. Send it only to that person. Show it again later with
 People, the person, **Connection code**; that asks for your password first.
 
@@ -100,11 +101,35 @@ data were deleted), and delete a single profile from the person's detail page.
 
 Each profile may store 10 GiB of documents and photos by default. Settings, **Space for documents
 and photos**, changes the limit for the whole server; a lower limit keeps the files already stored
-and makes new ones wait until there is room.
+and makes new ones wait until there is room. The server reports to the apps how much the person stores and which limit
+applies (feature `usage`).
+
+**Limits per person.** On a person's page, **Edit access** sets three limits, each optional:
+*Valid until* (after that day, counted in UTC, the person's devices can only read, as after a
+block; what happens to the data then is set under *When access ends* below), a *storage limit*
+on everything the person stores in all their profiles (while it is set it replaces the limit per
+profile; when it is full, new documents and photos wait and everything else keeps syncing), and
+the most *profiles* the person may create (5 when empty).
+
+## When access ends
+
+Settings, **Keeping data after access ends**. Empty (the default): when a person's *valid until*
+date passes, their devices stop writing and can read for 30 days, and the data stay on the
+server until you delete the person. With a number of days N: the devices can read for N days
+after that date, then the server deletes the person, their profiles and their files by itself in
+its daily run. This includes people whose access ended longer ago than N days: the next daily
+run deletes their data, and deleted data cannot be restored; the page asks you to confirm a
+number before saving it. A blocked person is never deleted this way; blocking keeps its own rule.
+
+Settings, **People may delete their own account** (off by default). When on, an app that supports it can
+delete a person's account and their data on this server from one of their devices, with the
+token of that profile; a person with more than one profile deletes the others first. The account
+number or the connection code alone never deletes anything. While it is on, `GET /v1/server`
+lists the feature `self-delete`.
 
 ## https behind a reverse proxy
 
-Moony accepts plain `http://` for your own server but warns about it (see below). For anything
+Moony accepts plain `http://` for your own server but warns about it (see [Operator interface](#operator-interface-for-scripts)). For anything
 that leaves your home network, or for the comfort of a padlock, put a reverse proxy with https in
 front. Set **`TRUST_PROXY=1`** in the container's environment when you do:
 
@@ -129,7 +154,7 @@ What `TRUST_PROXY=1` does:
   logged about the client): forwarding headers arriving while `TRUST_PROXY` is off, and a request
   without them while it is on. The server also logs each warning once. With `TRUST_PROXY` on, a
   monitor or `curl` that reaches the published port directly raises the second warning; only
-  `/health` is exempt. A warning stays until the server is restarted (it never clears by
+  `/health` and `/operator/v1` are exempt. A warning stays until the server is restarted (it never clears by
   itself), so after you have fixed the port binding or the setting, restart the server and the
   banner goes away. The first warning is a hint, not proof: any client can send a forwarding
   header while `TRUST_PROXY` is off.
@@ -140,6 +165,7 @@ Caddy gets and renews the certificate on its own. With Caddy on the same machine
 
 ```
 sync.example.com {
+	respond /operator/* 404
 	reverse_proxy 127.0.0.1:8787
 }
 ```
@@ -168,6 +194,9 @@ client_max_body_size 128m;
 proxy_read_timeout 900s;
 proxy_send_timeout 900s;
 ```
+
+Do not forward the operator interface: add a custom location `/operator` (Advanced, Custom
+Locations) with `return 404;` in its advanced field.
 
 The same applies to any nginx you configure by hand.
 
@@ -215,6 +244,23 @@ the server, not against losing devices; the Recovery Kit is still what you need 
 
 You can also copy the whole `./data` folder while the container is stopped. There is no automatic
 backup schedule.
+
+## Operator interface (for scripts)
+
+Off unless you set `OPERATOR_TOKEN` (32 to 256 visible characters, for example the output of
+`openssl rand -base64 33`). Every call needs `Authorization: Bearer <token>`. It can add a person
+(it answers the account number and the connection code), read a person's limits and usage by
+account number (sent in the `Moony-Account` header, never in the address), set the limits,
+delete a person, and read the server's counts. The routes are in
+[`DESIGN.md`](DESIGN.md), *Operator interface*.
+
+**Keep it off the public proxy.** Do not forward `/operator/v1` (see the proxy examples above) and
+call it from the same machine or a private network. As a second guard, any request under
+`/operator` that carries an `X-Forwarded-For` or `Forwarded` header answers `404 not_found`
+before the token is looked at, and is not counted against the failure limit. The token can add,
+change and delete people, so treat it like the admin password. It is never written to the log.
+Ten wrong tokens a minute from one address make further wrong tokens answer `429`; the right
+token is never refused by that failure limit (the overall limit of 600 calls a minute counts every call).
 
 ## Update
 
@@ -296,6 +342,7 @@ All optional. Everything else is set on the admin page and stored in the databas
 | `TRUST_PROXY` | `0` | `1` behind one reverse proxy, see above. Accepts `1`, `0`, `true`, `false` in any case; anything else stops the server at start. |
 | `REQUIRE_2FA` | `0` | `1` makes the admin's second factor mandatory: enrolment is forced after login and cannot be turned off. Same accepted values. |
 | `SETUP_CODE` | random at every start | A fixed setup code for automated installs. Ignored once an admin exists. |
+| `OPERATOR_TOKEN` | unset | Turns on the operator interface for scripts (see below). 32 to 256 visible characters; anything else stops the server at start. |
 
 ## What it stores
 

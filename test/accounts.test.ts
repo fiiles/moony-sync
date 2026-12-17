@@ -32,7 +32,12 @@ describe("accounts", () => {
     const p = addPerson(t);
     const res = await me(t, p.account);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ paidUntil: 253402300799, active: true, vaults: 0 });
+    expect(await res.json()).toEqual({
+      paidUntil: 253402300799,
+      active: true,
+      vaults: 0,
+      usage: { usedBytes: 0, attachmentBytes: 0, dataBytes: 0, quotaBytes: null },
+    });
   });
 
   it("blocked person: paidUntil is the block time, inactive; unblocking restores it", async () => {
@@ -44,6 +49,7 @@ describe("accounts", () => {
       paidUntil: t.clock.now,
       active: false,
       vaults: 0,
+      usage: { usedBytes: 0, attachmentBytes: 0, dataBytes: 0, quotaBytes: null },
     });
     t.clock.now += 50;
     expect(t.stores.people.paidUntil(p.account)).toBe(t.clock.now - 50);

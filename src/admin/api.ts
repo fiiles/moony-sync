@@ -4,14 +4,18 @@
 import { Hono, type Context } from "hono";
 import type { AppBindings, AppDeps, Stores } from "../app.js";
 import { encodeConnectionCode, normalizeServerUrl } from "../connection-code.js";
-import { errorResponse, fromResult, json, readJson, type BodyBudget } from "../http.js";
+import { ADDRESS_KEY, publicAddress, savedAddress } from "../address.js";
+import { errorResponse, fromResult, json, readObject as readObjectBody, type BodyBudget } from "../http.js";
 import { normalizeName, type Person } from "../people.js";
+import { putPersonAccess } from "../person-access.js";
 import { clientKey, lastForwarded } from "../ratelimit.js";
+import { newestActivity, serverStats } from "../stats.js";
 import { blobQuotaBytes, setBlobQuotaBytes } from "../blobs.js";
-import { MAX_BLOB_QUOTA_BYTES } from "../limits.js";
+import { MAX_BLOB_QUOTA_BYTES, MAX_RETENTION_DAYS } from "../limits.js";
+import { retentionDays, selfDeleteAllowed, setRetentionDays, setSelfDeleteAllowed } from "../server-settings.js";
 import type { ProxyWatch } from "../proxy-watch.js";
 import { backupFileName, createBackupStream, estimateBackupBytes } from "./backup.js";
-import { getSetting, setSetting, type Auth, type SessionInfo } from "./auth.js";
+import { setSetting, type Auth, type SessionInfo } from "./auth.js";
 
 export const COOKIE = "moony_admin";
 const MAX_BODY = 16 * 1024;
@@ -87,14 +91,8 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   const mustEnrol = (s: SessionInfo): boolean => config.require2fa && !s.twoFactor;
 
   /** A JSON object body, or the error response to return. */
-  async function readObject(c: Ctx): Promise<Record<string, unknown> | Response> {
-    const r = await readJson(c.req.raw, MAX_BODY, { budget, client: who(c) });
-    if ("error" in r) return errorResponse(r.status, r.error);
-    if (typeof r.value !== "object" || r.value === null || Array.isArray(r.value)) {
-      return errorResponse(400, "invalid_request");
-    }
-    return r.value as Record<string, unknown>;
-  }
+  const readObject = (c: Ctx): Promise<Record<string, unknown> | Response> =>
+    readObjectBody(c.req.raw, MAX_BODY, { budget, client: who(c) });
   const sessionOf = (c: Ctx): SessionInfo => c.get("session")!;
 
   // The one guard: origin, then session, then forced enrolment. Public routes skip the session.
@@ -180,14 +178,8 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   // except inside a connection code.
   // -------------------------------------------------------------------------------------------
 
-  const ADDRESS_KEY = "public_url";
-  const savedAddress = (): string | null => getSetting(db, ADDRESS_KEY);
   /** The address people connect to: the saved one, else PUBLIC_URL, else none. */
-  const address = (): string | null =>
-    savedAddress() ?? (config.publicUrl !== null ? normalizeServerUrl(config.publicUrl) : null);
-
-  const newest = (a: number | null, b: number | null): number | null =>
-    a === null ? b : b === null ? a : Math.max(a, b);
+  const address = (): string | null => publicAddress(db, config);
 
   type VaultUsage = ReturnType<typeof stores.vaults.usage>[number];
 
@@ -199,7 +191,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
       state: p.state,
       profiles: mine.length,
       bytes: mine.reduce((n, v) => n + v.bytes, 0),
-      lastActivity: mine.reduce<number | null>((m, v) => newest(m, v.lastActivity), null),
+      lastActivity: newestActivity(mine),
       createdAt: p.createdAt,
     };
   }
@@ -207,7 +199,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   const personNotFound = (): Response => errorResponse(404, "person_not_found");
 
   router.get("/overview", async (c) => {
-    const vaults = stores.vaults.usage();
+    const stats = serverStats(stores);
     const url = new URL(c.req.url);
     const host = (c.req.header("host") ?? url.host).toLowerCase();
     const hostname = host.replace(/:\d+$/, "");
@@ -215,11 +207,11 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return json({
       address: address(),
       addressSuggestion: ownOrigin(c),
-      people: stores.people.list().length,
-      profiles: vaults.length,
-      bytesUsed: vaults.reduce((n, v) => n + v.bytes, 0),
+      people: stats.people,
+      profiles: stats.profiles,
+      bytesUsed: stats.bytesUsed,
       bytesFree,
-      lastActivity: vaults.reduce<number | null>((m, v) => newest(m, v.lastActivity), null),
+      lastActivity: stats.lastActivity,
       version: config.version,
       proxyWarning: proxyWatch.warning(),
       insecure: !isHttps(c) && hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "[::1]",
@@ -242,12 +234,11 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return json({ person: personView(p, []), connectionCode: encodeConnectionCode(url, p.account) }, 201);
   });
 
-  router.get("/people/:id", (c) => {
-    const p = stores.people.get(c.req.param("id"));
-    if (!p) return personNotFound();
+  function personDetail(p: Person) {
     const vaults = stores.vaults.usage();
-    return json({
+    return {
       ...personView(p, vaults),
+      access: p.access,
       vaults: vaults
         .filter((v) => v.account === p.account)
         .map((v) => ({
@@ -259,8 +250,17 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
           kitSince: v.kitSince,
           kitLastRead: v.kitLastRead,
         })),
-    });
+    };
+  }
+
+  router.get("/people/:id", (c) => {
+    const p = stores.people.get(c.req.param("id"));
+    return p ? json(personDetail(p)) : personNotFound();
   });
+
+  router.put("/people/:id/access", (c) =>
+    putPersonAccess(stores, c.req.param("id"), c.req.raw, MAX_BODY, { budget, client: who(c) }, personDetail),
+  );
 
   router.patch("/people/:id", async (c) => {
     const id = c.req.param("id");
@@ -295,16 +295,9 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
   });
 
   router.delete("/people/:id", (c) => {
-    const p = stores.people.get(c.req.param("id"));
-    if (!p) return personNotFound();
-    // One transaction: from its commit on, the account is unknown and every vault row is gone, so
-    // every vault call fails at once (a snapshot upload in flight is refused when it is
-    // recorded, and its route removes the file). Files go afterwards; a leftover is swept.
-    const ids = db.transaction(() => {
-      stores.people.remove(p.id);
-      return stores.vaults.dropAccount(p.account);
-    })();
-    stores.vaults.finishWipes(ids);
+    // One transaction, then the files (src/removal.ts): a snapshot upload in flight is refused
+    // when it is recorded, and its route removes the file.
+    if (!stores.removal.removePerson(c.req.param("id"))) return personNotFound();
     return noContent();
   });
 
@@ -319,7 +312,7 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     return noContent();
   });
 
-  router.get("/settings", () => json({ publicUrl: savedAddress(), blobQuotaBytes: blobQuotaBytes(db) }));
+  router.get("/settings", () => json({ publicUrl: savedAddress(db), blobQuotaBytes: blobQuotaBytes(db) }));
 
   router.put("/settings", async (c) => {
     const b = await readObject(c);
@@ -343,6 +336,29 @@ export function adminRoutes(deps: AppDeps, stores: Stores, auth: Auth, budget: B
     if (url === null) return errorResponse(400, "invalid_address");
     setSetting(db, ADDRESS_KEY, url);
     return json({ publicUrl: url });
+  });
+
+  router.get("/settings/people", () => json({ retentionDays: retentionDays(db), selfDelete: selfDeleteAllowed(db) }));
+
+  router.put("/settings/people", async (c) => {
+    const b = await readObject(c);
+    if (b instanceof Response) return b;
+    const keys = Object.keys(b);
+    if (keys.length !== 1) return errorResponse(400, "invalid_request");
+    if (keys[0] === "retentionDays") {
+      const n = b.retentionDays;
+      if (n !== null && (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_RETENTION_DAYS)) {
+        return errorResponse(400, "invalid_retention");
+      }
+      // The check above leaves null or a whole number in range.
+      setRetentionDays(db, n as number | null);
+      return json({ retentionDays: n });
+    }
+    if (keys[0] === "selfDelete" && typeof b.selfDelete === "boolean") {
+      setSelfDeleteAllowed(db, b.selfDelete);
+      return json({ selfDelete: b.selfDelete });
+    }
+    return errorResponse(400, "invalid_request");
   });
 
   router.get("/backup/size", () => json({ estimatedBytes: estimateBackupBytes(db, config.dataDir) }));

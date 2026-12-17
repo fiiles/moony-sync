@@ -33,3 +33,24 @@ export function formatDate(unixSeconds: number, lang: string): string {
 export function formatDateTime(unixSeconds: number, lang: string): string {
   return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(unixSeconds * 1000));
 }
+
+/** A calendar day in UTC ("Dec 10, 2027"): the admin enters limits as whole days in UTC. */
+export function formatDay(unixSeconds: number, lang: string): string {
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(unixSeconds * 1000));
+}
+
+/** "YYYY-MM-DD" of the UTC day that holds the time, for a date input. */
+export function dayInput(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
+}
+
+/** The last second (23:59:59 UTC) of a "YYYY-MM-DD" day; null when it is not a calendar day. */
+export function endOfDay(day: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ms = Date.UTC(y, mo - 1, d, 23, 59, 59);
+  const back = new Date(ms);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  return ms / 1000;
+}

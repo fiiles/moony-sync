@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { MAX_OPERATOR_TOKEN_LENGTH, MIN_OPERATOR_TOKEN_LENGTH } from "./limits.js";
 
 export interface Config {
   port: number;
@@ -7,6 +8,8 @@ export interface Config {
   trustProxy: boolean;
   require2fa: boolean;
   setupCode: string | null;
+  /** Bearer token of the operator interface (/operator/v1); null = the interface is off. */
+  operatorToken: string | null;
   version: string;
 }
 
@@ -20,6 +23,16 @@ function flag(name: string, v: string | undefined): boolean {
   throw new Error(`${name} must be 1, 0, true or false`);
 }
 const text = (v: string | undefined): string | null => (v ? v : null);
+
+/** Visible ASCII only (no spaces), so the value cannot be cut or padded by a shell or an env file.
+ *  The message never contains the value. */
+function operatorToken(v: string | undefined): string | null {
+  if (v === undefined || v === "") return null;
+  if (v.length < MIN_OPERATOR_TOKEN_LENGTH || v.length > MAX_OPERATOR_TOKEN_LENGTH || !/^[\x21-\x7e]+$/.test(v)) {
+    throw new Error(`OPERATOR_TOKEN must be ${MIN_OPERATOR_TOKEN_LENGTH} to ${MAX_OPERATOR_TOKEN_LENGTH} visible characters`);
+  }
+  return v;
+}
 
 function packageVersion(): string {
   const url = new URL("../package.json", import.meta.url);
@@ -37,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     trustProxy: flag("TRUST_PROXY", env.TRUST_PROXY),
     require2fa: flag("REQUIRE_2FA", env.REQUIRE_2FA),
     setupCode: text(env.SETUP_CODE),
+    operatorToken: operatorToken(env.OPERATOR_TOKEN),
     version: packageVersion(),
   };
 }

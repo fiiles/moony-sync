@@ -6,7 +6,7 @@ interface FieldProps {
   value: string;
   onValue(v: string): void;
   hint?: string;
-  type?: "text" | "password";
+  type?: "text" | "password" | "date";
   mono?: boolean;
   invalid?: boolean;
   required?: boolean;

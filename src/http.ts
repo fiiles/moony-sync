@@ -141,3 +141,17 @@ export async function readJson(
     return { error: "invalid_json", status: 400 };
   }
 }
+
+/** A JSON object body with a hard size cap, or the error response to return. */
+export async function readObject(
+  request: Request,
+  maxBytes: number,
+  share: BodyShare,
+): Promise<Record<string, unknown> | Response> {
+  const r = await readJson(request, maxBytes, share);
+  if ("error" in r) return errorResponse(r.status, r.error);
+  if (typeof r.value !== "object" || r.value === null || Array.isArray(r.value)) {
+    return errorResponse(400, "invalid_request");
+  }
+  return r.value as Record<string, unknown>;
+}

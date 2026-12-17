@@ -9,7 +9,7 @@ import type { Clock } from "./clock.js";
 import type { Db } from "./db.js";
 import { base64DecodedLength, decodeBase64, encodeBase64, timingSafeEqualStr } from "./encoding.js";
 import { fail, type Failure, type Result } from "./http.js";
-import { MAX_KIT_ENVELOPE_BYTES, MAX_KIT_RETIRED_KEPT, READ_GRACE_SECONDS } from "./limits.js";
+import { MAX_KIT_ENVELOPE_BYTES, MAX_KIT_RETIRED_KEPT } from "./limits.js";
 import type { People } from "./people.js";
 import type { Vaults } from "./vaults.js";
 
@@ -161,9 +161,8 @@ export function createKits(db: Db, clock: Clock, people: People, vaults: Vaults)
         if (replacedAt !== null) return { ok: false, status: 410, error: "kit_replaced", replacedAt };
         return fail(401, "unauthorized");
       }
-      // The read rule of vaults: until 30 days after the entitlement ended.
-      const paidUntil = people.paidUntil(vault.account) ?? 0;
-      if (paidUntil + READ_GRACE_SECONDS <= now) return fail(402, "payment_required");
+      // The read rule of vaults: until the person's data stop being readable.
+      if ((people.readableUntil(vault.account) ?? 0) <= now) return fail(402, "payment_required");
       const minute = now - (now % 60);
       if (kit.last_read !== minute) rows.markRead(vaultId, minute);
       return {

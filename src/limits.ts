@@ -20,11 +20,18 @@ export const MAX_VAULT_OP_BYTES = 256 * 1024 * 1024;
 export const MAX_SNAPSHOT_BYTES = 100 * 1024 * 1024;
 export const SNAPSHOTS_KEPT = 2;
 export const MAX_VAULTS_PER_ACCOUNT = 5;
+/** The largest profile limit the admin or the operator interface may give one person. */
+export const MAX_PROFILE_LIMIT = 100;
+/** The largest storage limit of one person (everything they store). */
+export const MAX_PERSON_QUOTA_BYTES = 2 ** 50;
 
 /** Ops already covered by a snapshot are pruned once they are this old. */
 export const OP_RETENTION_SECONDS = 30 * DAY;
 /** A blocked person's vault stays readable this long after the block. */
 export const READ_GRACE_SECONDS = 30 * DAY;
+
+/** The most days the admin may keep a person's data readable after their access ended. */
+export const MAX_RETENTION_DAYS = 3650;
 /** A token that a rotation retired stays valid, read-only, this long; its rekey bundle is
  *  kept as long. */
 export const PREVIOUS_TOKEN_SECONDS = 30 * DAY;
@@ -84,3 +91,14 @@ export const KIT_READS_PER_MINUTE = 120;
 export const KIT_CLIENT_FAILURES_PER_MINUTE = 10;
 /** Failed GET /kit attempts (401 only) per vault and hour; a right token is never refused by it. */
 export const KIT_VAULT_FAILURES_PER_HOUR = 30;
+
+/** OPERATOR_TOKEN: 32 to 256 visible ASCII characters; anything else stops the server at start. */
+export const MIN_OPERATOR_TOKEN_LENGTH = 32;
+export const MAX_OPERATOR_TOKEN_LENGTH = 256;
+/** Operator interface calls per client key and minute, counted before the token is looked at. */
+export const OPERATOR_CALLS_PER_MINUTE = 600;
+/** Failed operator calls (missing or wrong token) per client key and minute; past it only
+ *  failures answer 429, so the right token is never refused by it. */
+export const OPERATOR_FAILURES_PER_MINUTE = 10;
+/** Operator interface request body. */
+export const MAX_OPERATOR_BODY_BYTES = 16 * 1024;

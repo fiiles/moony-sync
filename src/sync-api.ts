@@ -31,6 +31,7 @@ import {
   MAX_SNAPSHOT_BYTES,
 } from "./limits.js";
 import { clientKey, tokenKey, type Limiters } from "./ratelimit.js";
+import { selfDeleteAllowed } from "./server-settings.js";
 import { parseEnvelope } from "./kits.js";
 import { SnapshotBodyError, SnapshotIdleError } from "./snapshots.js";
 import type { IncomingOp, KitUpdate } from "./vaults.js";
@@ -57,11 +58,27 @@ export function syncRoutes(deps: AppDeps, stores: Stores, limiters: Limiters, bu
     return errorResponse(409, "self_hosted");
   });
 
+  /** A person deleting their own account, when the admin allows it. The account number alone is
+   *  never enough: the caller must hold the current token of the person's profile. */
+  function deleteOwnAccount(request: Request, account: string): Response {
+    if (!selfDeleteAllowed(deps.db)) return errorResponse(403, "managed_by_operator");
+    const person = stores.people.byAccount(account);
+    if (!person) return errorResponse(404, "account_not_found");
+    const owned = stores.vaults.listByAccount(account);
+    const token = bearer(request);
+    if (!token || !owned.some((v) => stores.vaults.check(v.vaultId, token, "owner").ok)) {
+      return errorResponse(401, "unauthorized");
+    }
+    if (owned.length > 1) return errorResponse(409, "other_profiles_exist");
+    stores.removal.removePerson(person.id);
+    return new Response(null, { status: 204 });
+  }
+
   r.all("/accounts/me", (c) => {
     const account = accountOf(c.req.raw);
     if (!account) return errorResponse(400, "missing_account");
     if (limiters.accountLookup.hit(callerOf(c))) return errorResponse(429, "rate_limited");
-    if (c.req.method === "DELETE") return errorResponse(403, "managed_by_operator");
+    if (c.req.method === "DELETE") return deleteOwnAccount(c.req.raw, account);
     if (c.req.method !== "GET") return errorResponse(405, "method_not_allowed");
     const paidUntil = stores.people.paidUntil(account);
     if (paidUntil === null) return errorResponse(404, "account_not_found");
@@ -69,6 +86,7 @@ export function syncRoutes(deps: AppDeps, stores: Stores, limiters: Limiters, bu
       paidUntil: paidUntil || null,
       active: paidUntil > deps.clock(),
       vaults: stores.vaults.listByAccount(account).length,
+      usage: { ...stores.usage.ofAccount(account), quotaBytes: stores.people.byAccount(account)?.access.quotaBytes ?? null },
     });
   });
 
@@ -182,7 +200,16 @@ async function vaultRoute(request: Request, rd: RouteDeps, caller: string): Prom
       if (!r.ok) return errorResponse(r.status, r.error);
       return json({ created: r.created }, r.created ? 201 : 200);
     }
-    if (method === "GET") return fromResult(await vaults.info(vaultId, token));
+    if (method === "GET") {
+      const r = await vaults.info(vaultId, token);
+      if (!r.ok) return errorResponse(r.status, r.error);
+      const { ok: _ok, ...info } = r;
+      return json({
+        ...info,
+        attachmentBytes: stores.usage.attachmentBytesOf(vaultId),
+        attachmentQuotaBytes: stores.blobs.quotaOf(vaultId),
+      });
+    }
     if (method === "DELETE") {
       const r = await vaults.destroy(vaultId, token);
       return r.ok ? new Response(null, { status: 204 }) : errorResponse(r.status, r.error);

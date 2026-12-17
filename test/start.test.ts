@@ -42,7 +42,7 @@ describe("startOrExit", () => {
     const dir = mkdtempSync(join(tmpdir(), "moony-start-"));
     try {
       const db = openDb(dir);
-      db.exec("DROP INDEX vaults_id_fold; DELETE FROM schema_version WHERE version = 9");
+      db.exec("DROP INDEX vaults_id_fold; DELETE FROM schema_version WHERE version >= 9; ALTER TABLE people DROP COLUMN valid_until; ALTER TABLE people DROP COLUMN quota_bytes; ALTER TABLE people DROP COLUMN max_profiles");
       const ins = db.prepare(
         "INSERT INTO vaults (vault_id, account, token_hash, created_at, last_activity) VALUES (?, '1234567890123456', 'h', 0, 0)",
       );

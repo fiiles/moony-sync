@@ -136,6 +136,11 @@ export const MIGRATIONS: readonly string[] = [
   // blobs/ and snapshots/ on a file system that ignores case. Fails on a database that already
   // holds two such IDs; openDb reports that as "vault_ids_collide_ignoring_case".
   `CREATE UNIQUE INDEX vaults_id_fold ON vaults (lower(vault_id))`,
+  // 10: limits per person, each NULL = none (the behaviour of 1.0): when the person's access
+  // ends (unix seconds), a limit on everything they store (bytes), the most profiles they may own.
+  `ALTER TABLE people ADD COLUMN valid_until INTEGER;
+  ALTER TABLE people ADD COLUMN quota_bytes INTEGER;
+  ALTER TABLE people ADD COLUMN max_profiles INTEGER`,
 ];
 
 /** Creates `file` as 0600 when it is missing, and makes an existing one 0600. The database holds

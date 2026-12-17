@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatRelative } from "../src/format";
+import { dayInput, endOfDay, formatBytes, formatDay, formatRelative } from "../src/format";
 
 describe("formatBytes", () => {
   it("uses MB, GB and TB with one decimal", () => {
@@ -27,5 +27,18 @@ describe("formatRelative", () => {
   it("says now for the last minute and a date after a month", () => {
     expect(formatRelative(ago(10), "en", now)).toBe("now");
     expect(formatRelative(ago(40 * 86400), "en", now)).toMatch(/2026/);
+  });
+});
+
+describe("UTC days", () => {
+  it("a day is its last second in UTC, and back", () => {
+    const end = Date.UTC(2027, 11, 10, 23, 59, 59) / 1000;
+    expect(endOfDay("2027-12-10")).toBe(end);
+    expect(dayInput(end)).toBe("2027-12-10");
+    expect(formatDay(end, "en")).toBe("Dec 10, 2027");
+  });
+
+  it("refuses what is not a calendar day", () => {
+    for (const bad of ["", "2027-02-30", "2027-13-01", "10.12.2027", "2027-1-1"]) expect([bad, endOfDay(bad)]).toEqual([bad, null]);
   });
 });
