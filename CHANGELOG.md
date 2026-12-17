@@ -6,7 +6,7 @@ All notable changes to the Moony sync server are documented in this file. The fo
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-10
+## [1.1.0] - 2026-12-17
 
 It works with every Moony version that speaks protocol 3; apps ignore what they do not know.
 
