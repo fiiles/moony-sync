@@ -33,7 +33,7 @@ once from the source of the latest release:
 ```bash
 git clone https://github.com/fiiles/moony-sync.git
 cd moony-sync
-git checkout v1.1.0                    # the latest release, see CHANGELOG.md
+git checkout v1.1.1                    # the latest release, see CHANGELOG.md
 mkdir -m 700 data && sudo chown 1000:1000 data   # the container runs as user "node" (uid 1000)
 docker compose up -d --build
 docker compose logs moony-sync         # shows the one-time setup code

@@ -6,6 +6,16 @@ All notable changes to the Moony sync server are documented in this file. The fo
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
+Dependency updates only: nothing in the API, the admin or the database changes, and no setting
+needs touching. It works with every Moony version that speaks protocol 3.
+
+### Changed
+
+- Dependency updates: hono 4.13.27, @hono/node-server 2.1.12. The admin pages are built with
+  preact 11.3.0 and vite 8.4.3.
+
 ## [1.1.0] - 2026-12-17
 
 It works with every Moony version that speaks protocol 3; apps ignore what they do not know.
@@ -73,6 +83,7 @@ The first public version. It works with Moony 1.4.1 and newer.
   contains account numbers, tokens, IDs, file paths or client addresses, and the database is
   readable by the server's user only.
 
-[Unreleased]: https://github.com/fiiles/moony-sync/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/fiiles/moony-sync/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/fiiles/moony-sync/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fiiles/moony-sync/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fiiles/moony-sync/releases/tag/v1.0.0

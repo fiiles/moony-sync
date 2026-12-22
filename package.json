@@ -1,6 +1,6 @@
 {
   "name": "moony-sync",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Self-hosted sync server for Moony: stores and forwards encrypted data it cannot read",
   "license": "AGPL-3.0-only",
   "author": "Filip Král",
