@@ -136,7 +136,9 @@ describe("overview", () => {
     expect(screen.getByText("1.6 TB free")).toBeTruthy();
     const time = document.querySelector("time")!;
     expect(time.textContent).toMatch(/4 min/);
-    expect(time.getAttribute("title")).toMatch(/2026/);
+    // The fixture's last sync is four minutes before the real now, so the year is not a constant.
+    const year = new Date(Date.now() - 240_000).getFullYear();
+    expect(time.getAttribute("title")).toContain(String(year));
   });
 });
 
