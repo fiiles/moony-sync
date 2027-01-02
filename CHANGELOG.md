@@ -6,6 +6,12 @@ All notable changes to the Moony sync server are documented in this file. The fo
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates: hono 4.13.28, @hono/node-server 2.2.0. The admin pages are built with
+  vite 8.4.6, and the build no longer pulls in versions of css-what and domutils with known
+  vulnerabilities; those were never part of the running server.
+
 ## [1.1.1] - 2026-12-22
 
 Dependency updates only: nothing in the API, the admin or the database changes, and no setting
